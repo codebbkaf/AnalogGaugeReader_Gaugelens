@@ -1,0 +1,6 @@
+GaugelensPoints: point_heatmaps.onnx from https://huggingface.co/Turhan123/gaugelens-dial-reader,
+converted to Core ML. Apache License 2.0, see GaugelensPoints-LICENSE.txt.
+
+GaugePose: best.onnx from https://huggingface.co/uhyon/mv2npp-gauge-pose, converted to Core ML.
+Its model card says MIT, but the file itself names the AGPL-3.0 License of Ultralytics YOLO11
+(https://ultralytics.com/license). Clarify this before distributing the app.

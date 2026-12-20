@@ -1,0 +1,100 @@
+//
+//  ContentView.swift
+//  AnalogGaugeReader_Gaugelens
+//
+//  Created by red on 2026/12/17.
+//
+
+import GaugeCore
+import PhotosUI
+import SwiftUI
+
+struct ContentView: View {
+    @State private var photo: GaugePhoto?
+    /// Kept for the life of the app, so that a new run waits until the old one has stopped.
+    @State private var comparison = MethodComparisonModel()
+    @State private var isPickerPresented = false
+    @State private var isCameraPresented = false
+    /// Where 重新選擇 goes back to.
+    @State private var isPhotoFromCamera = false
+    private let isCameraAvailable = CameraService.isCameraAvailable
+    /// Set only while the picked photo is being loaded, so the same one can be picked again.
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var loadingError: PhotoLoadingError?
+
+    var body: some View {
+        NavigationStack {
+            HomeView(
+                isCameraAvailable: isCameraAvailable, takePhoto: openCamera,
+                choosePhoto: { isPickerPresented = true }
+            )
+            .navigationDestination(item: $photo) { photo in
+                PhotoPreviewView(photo: photo, comparison: comparison) {
+                    if isPhotoFromCamera { openCamera() } else { isPickerPresented = true }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $isCameraPresented) {
+            CameraView { captured in
+                photo = captured
+                isPhotoFromCamera = true
+                isCameraPresented = false
+            }
+        }
+        .overlay {
+            if pickedItem != nil {
+                ProgressView("正在載入照片…")
+                    .padding(24)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            }
+        }
+        // Runs outside the app, so it needs no permission for the photo library.
+        .photosPicker(
+            isPresented: $isPickerPresented, selection: $pickedItem, matching: .images,
+            preferredItemEncoding: .current)
+        .task(id: pickedItem) { await loadPickedItem() }
+        .onChange(of: photo) {
+            // Going back to the home screen also abandons a photo that is still loading.
+            if photo == nil { pickedItem = nil }
+        }
+        .alert(
+            "無法載入照片",
+            isPresented: Binding(
+                get: { loadingError != nil }, set: { if !$0 { loadingError = nil } }),
+            presenting: loadingError
+        ) { _ in
+            Button("好") {}
+        } message: { error in
+            Text(error.localizedDescription)
+        }
+    }
+
+    private func openCamera() {
+        // Abandons a photo that is still loading, so it cannot replace the new one.
+        pickedItem = nil
+        isCameraPresented = true
+    }
+
+    /// Picking another photo cancels this task and starts a new one.
+    private func loadPickedItem() async {
+        guard let pickedItem else { return }
+        let result: Result<GaugePhoto, Error>
+        do {
+            result = .success(try await GaugePhoto.load(from: pickedItem))
+        } catch {
+            result = .failure(error)
+        }
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let loaded):
+            photo = loaded
+            isPhotoFromCamera = false
+        case .failure(let error): loadingError = error as? PhotoLoadingError ?? .unavailable
+        }
+        self.pickedItem = nil
+    }
+}
+
+#Preview {
+    ContentView()
+}
