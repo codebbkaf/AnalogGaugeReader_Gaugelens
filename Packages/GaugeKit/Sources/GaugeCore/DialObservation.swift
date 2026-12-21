@@ -37,18 +37,22 @@ public struct DialObservation: Codable, Sendable, Hashable {
     /// Numbers that were seen. `PrintedScaleReader` also adds the ends of the scale when it
     /// knows their values, at the place where the other numbers put them.
     public var labels: [ScaleLabel]
+    /// How many different numbers were read anywhere in the photo, before choosing the scale's.
+    public var printedNumberCount: Int?
 
     public init(
         bounds: NormalizedRect? = nil,
         unit: String? = nil,
         minimum: Double? = nil,
         maximum: Double? = nil,
-        labels: [ScaleLabel] = []
+        labels: [ScaleLabel] = [],
+        printedNumberCount: Int? = nil
     ) {
         self.bounds = bounds
         self.unit = unit
         self.minimum = minimum
         self.maximum = maximum
         self.labels = labels
+        self.printedNumberCount = printedNumberCount
     }
 }

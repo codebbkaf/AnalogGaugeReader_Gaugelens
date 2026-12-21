@@ -39,7 +39,7 @@ struct MethodSelectionView: View {
                         }
                     }
                 } footer: {
-                    Text("辨識時會由上到下依序執行。一次只載入一個模型，以節省記憶體。")
+                    Text("辨識時會由上到下依序執行。每種做法用完就釋放模型，以節省記憶體。")
                 }
             }
             .navigationTitle("辨識做法")

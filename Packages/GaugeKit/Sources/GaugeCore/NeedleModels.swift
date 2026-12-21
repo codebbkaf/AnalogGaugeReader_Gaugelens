@@ -64,19 +64,75 @@ public actor NeedleModel: NeedleFinding {
         in image: CGImage, center: NormalizedPoint, radius: Double
     ) async throws -> NeedleDetection? {
         let (width, height) = (Double(image.width), Double(image.height))
-        let area: CGRect
-        switch kind {
+        let area = switch kind {
         case .gaugelens:
-            // The model was trained on crops of 1.3 times the size of the dial.
-            let half = 1.3 * radius * width
-            area = CGRect(
-                x: center.x * width - half, y: center.y * height - half,
-                width: 2 * half, height: 2 * half)
-        case .pose:
-            let side = max(width, height)
-            area = CGRect(
-                x: (width - side) / 2, y: (height - side) / 2, width: side, height: side)
+            Self.crop(around: CGPoint(x: center.x * width, y: center.y * height), radius * width)
+        case .pose: Self.wholeImage(image)
         }
+        guard let points = try points(in: image, area: area) else { return nil }
+        var pivot = points.pivot
+        let dialCenter = CGPoint(x: center.x * width, y: center.y * height)
+        let pixels = radius * width
+        // Something over the middle of the dial moves this model's pivot, but not its tip. The
+        // centre that the printed numbers give is then better.
+        if kind == .pose, hypot(pivot.x - dialCenter.x, pivot.y - dialCenter.y) > 0.15 * pixels,
+           hypot(points.tip.x - dialCenter.x, points.tip.y - dialCenter.y) > 0.3 * pixels {
+            pivot = dialCenter
+        }
+        let (dx, dy) = (points.tip.x - pivot.x, points.tip.y - pivot.y)
+        guard hypot(dx, dy) > 1e-6 else { return nil }
+        return NeedleDetection(
+            angle: GaugeAngle.normalized(atan2(dx, -dy) * 180 / .pi),
+            confidence: min(1, max(0, points.confidence)))
+    }
+
+    public func locateDial(in image: CGImage) async throws -> DialGeometry? {
+        guard let first = try points(in: image, area: Self.wholeImage(image)) else { return nil }
+        switch kind {
+        case .pose:
+            guard let box = first.box, first.boxScore >= Self.minimumPointScore else { return nil }
+            return DialGeometry(
+                pivot: first.pivot, radius: max(box.width, box.height) / 2,
+                start: first.start, end: first.end)
+        case .gaugelens:
+            // Trained on crops of a dial, so the whole photo gives only a rough place. The ends
+            // of the scale tell its size, and a crop of that size gives the exact points.
+            guard first.pivotScore >= Self.minimumPointScore, let start = first.start,
+                  let end = first.end else { return nil }
+            let ends = (hypot(start.x - first.pivot.x, start.y - first.pivot.y)
+                + hypot(end.x - first.pivot.x, end.y - first.pivot.y)) / 2
+            // The ends of the scale are at about 85% of the dial's radius.
+            guard ends > 4, let second = try points(
+                in: image, area: Self.crop(around: first.pivot, ends / 0.85))
+            else { return nil }
+            guard second.pivotScore >= Self.minimumPointScore else { return nil }
+            let radius = [second.start, second.end].compactMap { $0 }
+                .map { hypot($0.x - second.pivot.x, $0.y - second.pivot.y) / 0.85 }
+            return DialGeometry(
+                pivot: second.pivot,
+                radius: radius.isEmpty ? ends / 0.85 : radius.reduce(0, +) / Double(radius.count),
+                start: second.start, end: second.end)
+        }
+    }
+
+    /// Below this, a point that the model gives is not used.
+    static let minimumPointScore = 0.25
+
+    /// The model trained on crops of 1.3 times the size of the dial.
+    private static func crop(around center: CGPoint, _ radius: Double) -> CGRect {
+        let half = 1.3 * radius
+        return CGRect(x: center.x - half, y: center.y - half, width: 2 * half, height: 2 * half)
+    }
+
+    /// The whole photo, in the middle of a square.
+    private static func wholeImage(_ image: CGImage) -> CGRect {
+        let (width, height) = (Double(image.width), Double(image.height))
+        let side = max(width, height)
+        return CGRect(x: (width - side) / 2, y: (height - side) / 2, width: side, height: side)
+    }
+
+    /// What the model sees in a square part of the image, in pixels of the image.
+    private func points(in image: CGImage, area: CGRect) throws -> Points? {
         guard area.width >= 1, area.width.isFinite,
               let input = Self.input(image, area: area, kind)
         else { return nil }
@@ -85,12 +141,8 @@ public actor NeedleModel: NeedleFinding {
         case .gaugelens: Self.heatmapPoints(output)
         case .pose: Self.posePoints(output)
         }
-        guard let points else { return nil }
-        let (dx, dy) = (points.tip.x - points.pivot.x, points.tip.y - points.pivot.y)
-        guard hypot(dx, dy) > 1e-6 else { return nil }
-        return NeedleDetection(
-            angle: GaugeAngle.normalized(atan2(dx, -dy) * 180 / .pi),
-            confidence: min(1, max(0, points.confidence)))
+        let outputSide = kind == .gaugelens ? 64.0 : Double(kind.side)
+        return points?.placed(in: area, outputSide: outputSide)
     }
 
     /// Not `async`, so that the model cannot be unloaded halfway.
@@ -154,9 +206,34 @@ public actor NeedleModel: NeedleFinding {
         var pivot: CGPoint
         var tip: CGPoint
         var confidence: Double
+        var pivotScore = 0.0
+        /// Ends of the scale, `nil` where the model is unsure.
+        var start: CGPoint?
+        var end: CGPoint?
+        /// The whole gauge, as the pose model sees it.
+        var box: CGRect?
+        var boxScore = 0.0
+
+        /// From the model's output, a square of `outputSide`, to the image.
+        func placed(in area: CGRect, outputSide: Double) -> Points {
+            let scale = area.width / outputSide
+            func place(_ point: CGPoint) -> CGPoint {
+                CGPoint(x: area.minX + point.x * scale, y: area.minY + point.y * scale)
+            }
+            var placed = self
+            placed.pivot = place(pivot)
+            placed.tip = place(tip)
+            placed.start = start.map(place)
+            placed.end = end.map(place)
+            placed.box = box.map { box in
+                CGRect(origin: place(box.origin), size: CGSize(
+                    width: box.width * scale, height: box.height * scale))
+            }
+            return placed
+        }
     }
 
-    /// Four 64 × 64 maps: pivot, tip, and both ends of the scale, which are not used.
+    /// Four 64 × 64 maps: pivot, tip, and both ends of the scale.
     static func heatmapPoints(_ scalars: [Float], side: Int = 64) -> Points? {
         guard scalars.count == 4 * side * side else { return nil }
         func peak(_ map: Int) -> (point: CGPoint, height: Double) {
@@ -176,21 +253,35 @@ public actor NeedleModel: NeedleFinding {
             return (
                 CGPoint(x: x / total, y: y / total), Double(values[values.startIndex + top]))
         }
-        let (pivot, tip) = (peak(0), peak(1))
+        let (pivot, tip, start, end) = (peak(0), peak(1), peak(2), peak(3))
         return Points(
-            pivot: pivot.point, tip: tip.point, confidence: min(pivot.height, tip.height))
+            pivot: pivot.point, tip: tip.point, confidence: min(pivot.height, tip.height),
+            pivotScore: pivot.height,
+            start: start.height >= minimumPointScore ? start.point : nil,
+            end: end.height >= minimumPointScore ? end.point : nil)
     }
 
     /// For each candidate: box (4), its score, then x, y and score of seven points, of which the
-    /// first is the pivot and the second the tip. All candidates' values of one kind come first.
+    /// first is the pivot, the second the tip, then the start and end of the scale and three points
+    /// on its arc. All candidates' values of one kind come first.
     static func posePoints(_ scalars: [Float]) -> Points? {
         let rows = 26
         let count = scalars.count / rows
         guard count > 0, scalars.count == rows * count else { return nil }
         let best = (0..<count).max { scalars[4 * count + $0] < scalars[4 * count + $1] }!
         func value(_ row: Int) -> Double { Double(scalars[row * count + best]) }
+        func point(_ index: Int) -> CGPoint? {
+            let row = 5 + 3 * index
+            return value(row + 2) >= minimumPointScore
+                ? CGPoint(x: value(row), y: value(row + 1)) : nil
+        }
         return Points(
             pivot: CGPoint(x: value(5), y: value(6)), tip: CGPoint(x: value(8), y: value(9)),
-            confidence: min(value(4), value(7), value(10)))
+            confidence: min(value(4), value(7), value(10)), pivotScore: min(value(4), value(7)),
+            start: point(2), end: point(3),
+            box: CGRect(
+                x: value(0) - value(2) / 2, y: value(1) - value(3) / 2,
+                width: value(2), height: value(3)),
+            boxScore: value(4))
     }
 }

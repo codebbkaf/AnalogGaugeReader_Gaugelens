@@ -99,15 +99,25 @@ private struct MethodResultView: View {
 
     @ViewBuilder private func result(_ outcome: MethodOutcome) -> some View {
         switch outcome {
-        case .value(let value, let unit, let confidence, let isOutOfRange):
+        case .value(
+            let value, let unit, let confidence, let isOutOfRange, let disagreement, let caveat):
             let number = value.formatted(.number.precision(.fractionLength(0...2)))
             Text(unit.isEmpty ? number : "\(number) \(unit)").font(.title.bold())
             if unit.isEmpty { note("沒有讀到單位") }
             if isOutOfRange { note("指針超出刻度範圍") }
             note("信心：\(confidence.title)")
-        case .noReading(let reason):
+            if let caveat {
+                note(caveat.guessExplanation)
+                advice(caveat.advice(numbersFound: nil))
+            } else if let disagreement {
+                advice("兩個模型的指針方向相差 \(Int(disagreement.rounded()))°，已選照片中較明顯的指針線，請自行確認。")
+            } else if confidence == .low {
+                advice("若指針壓住數字或錶盤有東西擋住，可換個角度，或等指針移開再拍一張。")
+            }
+        case .noReading(let reason, let numbersFound):
             failure("讀不到數值")
             note(reason.explanation)
+            advice(reason.advice(numbersFound: numbersFound))
         }
     }
 
@@ -120,6 +130,13 @@ private struct MethodResultView: View {
 
     private func failure(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.circle").font(.title3.bold())
+    }
+
+    /// What to do differently when taking the next photo.
+    private func advice(_ text: String) -> some View {
+        Label(text, systemImage: "camera.viewfinder")
+            .font(.subheadline)
+            .foregroundStyle(.orange)
     }
 
     private func note(_ text: String) -> some View {
@@ -155,6 +172,32 @@ extension PartialGaugeAnalysis.Reason {
         case .tooFewMarks: "能確認的刻度數字太少，無法換算讀值。"
         case .needleNotFound: "找不到明確的指針。"
         case .needleBeyondMarks: "指針所在的位置沒有讀到足夠的刻度數字。"
+        }
+    }
+
+    /// Why a value with low confidence is only a guess.
+    fileprivate var guessExplanation: String {
+        switch self {
+        case .dialNotFound, .tooFewMarks: "能確認的刻度數字太少，數值僅供參考。"
+        case .needleNotFound: "指針不明確，數值是依最可能的指針位置推算。"
+        case .needleBeyondMarks: "指針超出讀到的刻度數字，數值是依刻度間距往外推算。"
+        }
+    }
+
+    /// - Parameter numbersFound: `nil` if not known.
+    fileprivate func advice(numbersFound: Int?) -> String {
+        switch self {
+        case .dialNotFound, .tooFewMarks:
+            let found = switch numbersFound {
+            case nil: "能確認的刻度數字太少"
+            case 0: "沒有讀到刻度數字"
+            case let count?: "只讀到 \(count) 個刻度數字"
+            }
+            return "\(found)。請拍完整、正面的錶盤，靠近一點，避免反光或數字被擋住。"
+        case .needleNotFound:
+            return "請避免擋住指針尖端和中心軸，或換個角度再拍一張。"
+        case .needleBeyondMarks:
+            return "請拍下完整的刻度，包含最前面和最後面的數字。"
         }
     }
 }

@@ -24,28 +24,54 @@ public struct PrintedScaleReader: DialReading {
     }
 
     public func readDial(in image: CGImage) async throws -> DialObservation {
-        let words = try await findWords(image)
+        var words = try await findWords(image)
         try Task.checkCancellation()
-        let numbers = words.flatMap { word in
-            word.numbers.map { PrintedNumber(value: $0, x: word.x, y: word.y) }
+        let (width, height) = (Double(image.width), Double(image.height))
+        var numbers = Self.numbers(in: words)
+        var scales = CircularScale.find(in: numbers, width: width, height: height)
+        // Set when too few numbers were read and the model's view of the dial had to help.
+        var modelEnds: [CircularScale.ModelEnd]?
+        if scales.isEmpty, let geometry = try await needleFinder.locateDial(in: image) {
+            // In a dial that is small in the photo, the numbers are easier to read enlarged.
+            words += try await Self.words(around: geometry, in: image, findWords)
+            try Task.checkCancellation()
+            numbers = Self.numbers(in: words)
+            scales = CircularScale.find(in: numbers, width: width, height: height)
+            if scales.isEmpty, let found = CircularScale.around(geometry, in: numbers) {
+                scales = [found.scale]
+                modelEnds = found.ends
+            }
         }
-        let scales = CircularScale.find(
-            in: numbers, width: Double(image.width), height: Double(image.height))
+        let printedNumberCount = Set(numbers.map(\.value)).count
         guard let scale = scales.first, let first = scale.numbers.first,
               let last = scale.numbers.last
-        else { return DialObservation() }
+        else { return DialObservation(printedNumberCount: printedNumberCount) }
 
-        let center = DialCenter.find(in: image, near: scale) ?? (scale.x, scale.y)
+        // A model's pivot is exact, whereas the round edges can belong to something else.
+        let center: (x: Double, y: Double) = modelEnds != nil
+            ? (scale.x, scale.y) : DialCenter.find(in: image, near: scale) ?? (scale.x, scale.y)
         // Numbers are usually printed at about 70% of the dial's radius.
         let radius = scale.radius * 1.4
-        let (width, height) = (Double(image.width), Double(image.height))
         var dial = DialObservation(
             bounds: NormalizedRect(
                 minX: (center.x - radius) / width, minY: (center.y - radius) / height,
                 maxX: (center.x + radius) / width, maxY: (center.y + radius) / height),
             labels: scale.numbers.map {
                 ScaleLabel(value: $0.value, position: NormalizedPoint(x: $0.x / width, y: $0.y / height))
-            })
+            },
+            printedNumberCount: printedNumberCount)
+        for end in modelEnds ?? [] {
+            let label = scale.label(end.value, at: end.angle, width, height)
+            if end.isStart {
+                dial.labels.insert(label, at: 0)
+                dial.minimum = end.value
+            } else {
+                dial.labels.append(label)
+                dial.maximum = end.value
+            }
+        }
+        let hasStart = dial.minimum != nil
+        let hasEnd = dial.maximum != nil
 
         let printed = Self.units(in: words)
         let others = scales.dropFirst()
@@ -58,7 +84,7 @@ public struct PrintedScaleReader: DialReading {
             in: image, center: NormalizedPoint(x: center.x / width, y: center.y / height),
             radius: radius / width)
         var beyond = needle.flatMap { scale.stepsBeyondNumbers(ofNeedleAt: $0.angle) }
-        if let needle, let end = scale.fullTurn {
+        if modelEnds == nil, let needle, let end = scale.fullTurn {
             // There is no end to look for, only numbers missing between the last and the first.
             dial.labels = scale.closed(at: end, around: needle.angle)
                 .map { scale.label($0.value, at: $0.angle, width, height) }
@@ -69,22 +95,45 @@ public struct PrintedScaleReader: DialReading {
         // that a number was missed, so then an end has to be a number beyond the needle.
         let isAtRest = (beyond?.steps ?? 0) < 0.25
         // Nearly every scale that can start at 0 does.
-        if side == .below, first.value == 0, isAtRest {
+        if !hasStart, side == .below, first.value == 0, isAtRest {
             dial.minimum = 0
-        } else if let beyond, side == .below, first.value > 0, scale.canEnd(at: 0),
+        } else if !hasStart, let beyond, side == .below, first.value > 0, scale.canEnd(at: 0),
                   beyond.steps < first.value / scale.step + 0.25 {
             dial.minimum = 0
             dial.labels.insert(scale.label(0, width, height), at: 0)
         }
         // Some scales go on for a few divisions after their last number. Even spacing gives the
         // value there, whether or not a number was missed.
-        if let beyond, beyond.side == .above, beyond.steps < 0.6 {
+        if !hasEnd, let beyond, beyond.side == .above, beyond.steps < 0.6 {
             let next = last.value + scale.step
             if abs(scale.slope) * (next - first.value) < ReadingThresholds.maximumSweep {
                 dial.labels.append(scale.label(next, width, height))
             }
         }
         return dial
+    }
+
+    private static func numbers(in words: [PrintedText]) -> [PrintedNumber] {
+        words.flatMap { word in
+            word.numbers.map { PrintedNumber(value: $0, x: word.x, y: word.y) }
+        }
+    }
+
+    /// The words in a square around the dial, in pixels of the whole image.
+    private static func words(
+        around geometry: DialGeometry, in image: CGImage,
+        _ findWords: @Sendable (CGImage) async throws -> [PrintedText]
+    ) async throws -> [PrintedText] {
+        let half = 1.15 * geometry.radius
+        let area = CGRect(
+            x: geometry.pivot.x - half, y: geometry.pivot.y - half, width: 2 * half,
+            height: 2 * half
+        ).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard area.width >= 16, area.height >= 16, let crop = image.cropping(to: area)
+        else { return [] }
+        return try await findWords(crop).map { word in
+            PrintedText(text: word.text, x: word.x + area.minX, y: word.y + area.minY)
+        }
     }
 
     /// The value of one division, such as "0.01 mm" on a dial indicator. Its numbers count

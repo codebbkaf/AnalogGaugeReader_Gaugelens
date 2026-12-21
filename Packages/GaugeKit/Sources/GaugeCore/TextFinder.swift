@@ -42,6 +42,8 @@ public enum TextFinder {
         let scale = Double(side) / Double(max(image.width, image.height))
         let width = max(1, Int(Double(image.width) * scale))
         let height = max(1, Int(Double(image.height) * scale))
+        // Vision refuses images of two pixels or less in either direction.
+        guard width > 2, height > 2 else { return [] }
         guard let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!,

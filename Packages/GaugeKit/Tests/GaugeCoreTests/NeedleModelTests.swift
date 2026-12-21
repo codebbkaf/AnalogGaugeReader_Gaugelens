@@ -35,6 +35,19 @@ import Testing
         #expect(NeedleModel.posePoints([]) == nil)
     }
 
+    @Test func placesPointsInTheImage() {
+        let points = NeedleModel.Points(
+            pivot: CGPoint(x: 32, y: 32), tip: CGPoint(x: 32, y: 0), confidence: 1,
+            start: CGPoint(x: 0, y: 64), box: CGRect(x: 0, y: 0, width: 64, height: 32))
+        let placed = points.placed(
+            in: CGRect(x: -100, y: 50, width: 640, height: 640), outputSide: 64)
+        #expect(placed.pivot == CGPoint(x: 220, y: 370))
+        #expect(placed.tip == CGPoint(x: 220, y: 50))
+        #expect(placed.start == CGPoint(x: -100, y: 690))
+        #expect(placed.end == nil)
+        #expect(placed.box == CGRect(x: -100, y: 50, width: 640, height: 320))
+    }
+
     @Test(
         arguments: [
             (NeedleModel.Kind.gaugelens, "GaugelensPoints"), (NeedleModel.Kind.pose, "GaugePose"),
@@ -55,6 +68,14 @@ import Testing
                 radius: (bounds.maxX - bounds.minX) / 2))
         let difference = abs(needle.angle - (try #require(gauge.needleAngle)))
         #expect(min(difference, 360 - difference) < 5, "\(needle)")
+
+        let dial = try #require(try await model.locateDial(in: image))
+        let width = Double(image.width)
+        let radius = gauge.radius * width
+        #expect(
+            hypot(dial.pivot.x - gauge.center.x * width, dial.pivot.y - gauge.center.y * width)
+                < 0.1 * radius, "\(dial)")
+        #expect(dial.radius > 0.7 * radius && dial.radius < 1.6 * radius, "\(dial)")
         await model.unload()
     }
 }

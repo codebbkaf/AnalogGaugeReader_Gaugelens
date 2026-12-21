@@ -5,10 +5,32 @@ public struct NeedleDetection: Codable, Sendable, Hashable {
     public var angle: Double
     /// `0...1`, as the model judges itself.
     public var confidence: Double
+    /// Degrees between the directions of two models that did not agree. `nil` if only one model
+    /// looked, or both agreed.
+    public var disagreement: Double?
 
-    public init(angle: Double, confidence: Double) {
+    public init(angle: Double, confidence: Double, disagreement: Double? = nil) {
         self.angle = angle
         self.confidence = confidence
+        self.disagreement = disagreement
+    }
+}
+
+/// Where a model saw the dial, in pixels of the image, with the origin at the top left.
+public struct DialGeometry: Sendable, Hashable {
+    /// Where the needle turns: the centre of the dial.
+    public var pivot: CGPoint
+    /// Rough radius of the whole dial.
+    public var radius: Double
+    /// Both ends of the scale, if the model saw them clearly.
+    public var start: CGPoint?
+    public var end: CGPoint?
+
+    public init(pivot: CGPoint, radius: Double, start: CGPoint? = nil, end: CGPoint? = nil) {
+        self.pivot = pivot
+        self.radius = radius
+        self.start = start
+        self.end = end
     }
 }
 
@@ -22,4 +44,12 @@ public protocol NeedleFinding: Sendable {
     func findNeedle(
         in image: CGImage, center: NormalizedPoint, radius: Double
     ) async throws -> NeedleDetection?
+
+    /// Finds the dial without knowing where it is, for when too few printed numbers were read
+    /// to find it from them. `nil` if this finder cannot, or sees no dial.
+    func locateDial(in image: CGImage) async throws -> DialGeometry?
+}
+
+extension NeedleFinding {
+    public func locateDial(in image: CGImage) async throws -> DialGeometry? { nil }
 }

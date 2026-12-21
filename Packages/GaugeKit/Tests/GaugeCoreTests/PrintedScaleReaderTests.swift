@@ -72,7 +72,9 @@ import Testing
         let gauge = Self.gauge(0.63)
         let words = Self.words(of: gauge, without: [0, 1, 2, 3, 4, 5, 6, 7])
         let reader = PrintedScaleReader(needleFinder: FixedNeedle(of: gauge)) { _ in words }
-        #expect(try await reader.readDial(in: GaugeFixture(gauge).cgImage) == DialObservation())
+        #expect(
+            try await reader.readDial(in: GaugeFixture(gauge).cgImage)
+                == DialObservation(printedNumberCount: 3))
     }
 
     @Test func aUnitThatIsNotPrintedStaysEmpty() async throws {

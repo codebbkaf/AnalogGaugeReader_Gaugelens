@@ -36,6 +36,19 @@ struct CircularScale: Sendable {
 
     func angle(of value: Double) -> Double { zero + slope * value }
 
+    init(
+        x: Double, y: Double, radius: Double, zero: Double, slope: Double,
+        numbers: [PrintedNumber], deviation: Double
+    ) {
+        self.x = x
+        self.y = y
+        self.radius = radius
+        self.zero = zero
+        self.slope = slope
+        self.numbers = numbers
+        self.deviation = deviation
+    }
+
     // MARK: Search
 
     /// Four numbers give eight equations for five unknowns, so a chance match is unlikely.
