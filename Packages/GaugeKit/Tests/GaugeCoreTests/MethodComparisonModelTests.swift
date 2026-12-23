@@ -29,14 +29,22 @@ private struct FakeMethod: GaugeReadingMethod {
     let name: String
     let journal: Journal
     var fails = false
+    /// Reported before waiting for the journal to be open.
+    var events: [RecognitionEvent] = []
+    /// Reported after that.
+    var lateEvents: [RecognitionEvent] = []
 
     func prepare() async throws {
         await journal.add("\(name) prepare")
         if fails { throw Failure() }
     }
-    func read(_ image: CGImage) async throws -> MethodOutcome {
+    func read(
+        _ image: CGImage, onEvent: RecognitionEventHandler?
+    ) async throws -> MethodOutcome {
         await journal.add("\(name) read")
+        for event in events { onEvent?(event) }
         await journal.pass()
+        for event in lateEvents { onEvent?(event) }
         return .value(1, unit: name, confidence: .high, isOutOfRange: false)
     }
     func release() async { await journal.add("\(name) release") }
@@ -100,5 +108,49 @@ private struct FakeMethod: GaugeReadingMethod {
             "a prepare", "a read", "a release", "c prepare", "c read", "c release",
         ])
         #expect(Set(model.states.keys) == ["c"])
+    }
+
+    private static let threeEvents: [RecognitionEvent] = [
+        .center(NormalizedPoint(x: 0.5, y: 0.5), source: .printedNumbers),
+        .scaleEnds(start: NormalizedPoint(x: 0.2, y: 0.8), end: NormalizedPoint(x: 0.8, y: 0.8)),
+        .needle(
+            pivot: NormalizedPoint(x: 0.5, y: 0.5), tip: NormalizedPoint(x: 0.7, y: 0.3),
+            angle: 45, confidence: 0.9, isEstimated: false),
+    ]
+
+    @Test func keepsTheEventsOfEachMethodInOrderAndEmptiesThemOnANewRun() async throws {
+        let journal = Journal()
+        let model = MethodComparisonModel()
+        model.start(image, [
+            ("a", FakeMethod(name: "a", journal: journal, events: Self.threeEvents)),
+            ("b", FakeMethod(name: "b", journal: journal, lateEvents: [Self.threeEvents[0]])),
+        ])
+        try await wait { !model.isRunning }
+        #expect(model.traces["a"] == Self.threeEvents)
+        #expect(model.traces["b"] == [Self.threeEvents[0]])
+
+        await journal.close()
+        model.start(image, [("c", FakeMethod(name: "c", journal: journal))])
+        #expect(model.traces.isEmpty)
+        await journal.open()
+        try await wait { !model.isRunning }
+        #expect(model.traces.isEmpty)
+    }
+
+    @Test func eventsAfterCancellingAreNotAdded() async throws {
+        let journal = Journal()
+        await journal.close()
+        let model = MethodComparisonModel()
+        model.start(image, [
+            ("a", FakeMethod(
+                name: "a", journal: journal, events: Array(Self.threeEvents.prefix(2)),
+                lateEvents: [Self.threeEvents[2]])),
+        ])
+        try await wait { model.traces["a"]?.count == 2 }
+        model.cancel()
+        await journal.open()
+        try await wait { await journal.entries.last == "a release" }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.traces["a"] == Array(Self.threeEvents.prefix(2)))
     }
 }

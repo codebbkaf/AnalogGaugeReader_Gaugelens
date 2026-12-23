@@ -67,8 +67,8 @@
         "Tests pass"
       ],
       "priority": 4,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "GaugeReadingMethod.read(_:onEvent:) is the requirement; extension read(_:) passes nil. MethodComparisonModel.traces: per method an AsyncStream carries events in order to a main-actor collector task that drops them once the run id changes; run() finishes the stream and awaits the collector before publishing the final state, so traces are complete when a card turns .finished. traces = [:] in start(); cancel() keeps existing traces. Tests: MethodComparisonModelTests keepsTheEventsOfEachMethodInOrderAndEmptiesThemOnANewRun, eventsAfterCancellingAreNotAdded (verified to fail without the id filter)."
     },
     {
       "id": "US-005",

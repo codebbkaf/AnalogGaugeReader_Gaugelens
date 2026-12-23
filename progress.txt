@@ -20,6 +20,7 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - Setpoint measurement: `TEST_RUNNER_GAUGE_SETPOINT_REPORT=1 xcodebuild test ... -configuration Release ENABLE_TESTABILITY=YES -derivedDataPath /tmp/glr -only-testing:'GaugeCoreTests/SetpointReportTests/<gaugelens|mv2npp|checked>()'` (~1 min each); grep `SETPOINT` in the log. Export: `TEST_RUNNER_GAUGE_SETPOINT_OUTPUT=<dir> ... -only-testing:'GaugeFixturesTests/SetpointExportTests'` (Debug is fine, ~12 s).
 - The user's reference photos are in the ORIGINAL project's untracked `reference/` folder (web images, do not copy them into this repo).
 - Trace events: `RecognitionEvent` (GaugeCore/RecognitionEvent.swift), handler type `RecognitionEventHandler?`. Dial stages are emitted by `PrintedScaleReader.readDial(in:onEvent:)`, needle and value by `GaugeReadingPipeline.read(_:onEvent:)`; new stages (setpoint hands, estimates) should emit in pipeline order before `.needle`. `MethodOutcome(GaugeReadingOutcome)` is the one conversion to a method's outcome.
+- UI traces: `MethodComparisonModel.traces[methodID]` holds a method's events in order (main actor, live while reading); emptied on `start`. Conform new methods via `read(_:onEvent:)`.
 ---
 
 ## 2026-12-23 - US-001
@@ -65,4 +66,14 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - The dial reader calls the needle finder itself (to place the scale ends) and the pipeline calls it again; only the pipeline's call is reported, so a finder must not emit events itself or `.needle` would appear twice.
   - Swift Testing output in xcodebuild uses SF Symbol glyphs, not ✔/✘; grep `Test run with|recorded an issue|TEST SUCCEEDED` instead.
   - `CheckedNeedle.combined` needs the trailing `contrast` closure even for nil inputs.
+---
+
+## 2026-12-24 - US-004
+- `GaugeReadingMethod.read(_:onEvent:)` is now the protocol requirement; a protocol extension keeps `read(_:)` (nil handler), so existing callers are unchanged. `NeedleModelMethod` forwards the handler to `GaugeReadingPipeline.read(_:onEvent:)`.
+- `MethodComparisonModel.traces: [String: [RecognitionEvent]]`: in `run`, an `AsyncStream` per method receives the events (thread-safe, ordered) and a main-actor `Task` appends them `where id == current`. After `read` the stream is finished and the collector awaited before the final state is published. `start` empties `traces`; `cancel` keeps what is there, later events are dropped.
+- Files: Packages/GaugeKit/Sources/GaugeCore/{GaugeReadingMethod,MethodComparisonModel}.swift, Packages/GaugeKit/Tests/GaugeCoreTests/MethodComparisonModelTests.swift
+- Verified: whole GaugeKit suite `** TEST SUCCEEDED **` (22 + 90 tests); removing the `id == current` filter makes `eventsAfterCancellingAreNotAdded` fail (mutation check), restored. App iOS Simulator build `** BUILD SUCCEEDED **`.
+- **Learnings for future iterations:**
+  - To move events from any thread onto the main actor in order, use `AsyncStream.makeStream` + one main-actor consumer task, not a `Task { @MainActor in }` per event (no ordering guarantee).
+  - The fake methods in MethodComparisonModelTests take `events` (sent before the journal gate) and `lateEvents` (after it) for trace tests.
 ---

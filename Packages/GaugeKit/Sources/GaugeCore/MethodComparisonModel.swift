@@ -19,6 +19,9 @@ public final class MethodComparisonModel {
     /// Has an entry for each method of the current run.
     public private(set) var states: [String: State] = [:]
     public private(set) var isRunning = false
+    /// What each method of the current run has found so far, in the order found. Emptied when a
+    /// new run starts; after cancelling, nothing more is added.
+    public private(set) var traces: [String: [RecognitionEvent]] = [:]
 
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Identifies the run whose results may still be shown.
@@ -36,6 +39,7 @@ public final class MethodComparisonModel {
         let id = current
         let previous = task
         states = Dictionary(uniqueKeysWithValues: methods.map { ($0.id, .waiting) })
+        traces = [:]
         isRunning = true
         task = Task {
             await previous?.value
@@ -65,6 +69,13 @@ public final class MethodComparisonModel {
     ) async {
         let clock = ContinuousClock()
         let result: State
+        // The stream keeps the events in order on their way to the main actor.
+        let (events, delivery) = AsyncStream.makeStream(of: RecognitionEvent.self)
+        let collector = Task {
+            for await event in events where id == current {
+                traces[name, default: []].append(event)
+            }
+        }
         do {
             states[name] = .preparing
             let start = clock.now
@@ -72,11 +83,13 @@ public final class MethodComparisonModel {
             try Task.checkCancellation()
             if id == current { states[name] = .reading }
             let loaded = clock.now
-            let outcome = try await method.read(image)
+            let outcome = try await method.read(image) { delivery.yield($0) }
             result = .finished(outcome, loading: loaded - start, reading: clock.now - loaded)
         } catch {
             result = .failed(error)
         }
+        delivery.finish()
+        await collector.value
         await method.release()
         guard id == current else { return }
         states[name] = result

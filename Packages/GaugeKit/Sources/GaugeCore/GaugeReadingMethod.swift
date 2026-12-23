@@ -17,10 +17,19 @@ public enum MethodOutcome: Sendable, Hashable {
 public protocol GaugeReadingMethod: Sendable {
     /// Loads what is needed, so that `read` can be timed without it.
     func prepare() async throws
-    /// `image` must already be upright.
-    func read(_ image: CGImage) async throws -> MethodOutcome
+    /// - Parameters:
+    ///   - image: Must already be upright.
+    ///   - onEvent: Told what each stage found, in the order found. May be called on any thread.
+    func read(_ image: CGImage, onEvent: RecognitionEventHandler?) async throws -> MethodOutcome
     /// Frees the memory. The method can be used again afterwards.
     func release() async
+}
+
+extension GaugeReadingMethod {
+    /// Reads without reporting the stages.
+    public func read(_ image: CGImage) async throws -> MethodOutcome {
+        try await read(image, onEvent: nil)
+    }
 }
 
 /// Takes the needle from one or two models and the scale from the printed numbers. When too few
@@ -51,8 +60,10 @@ public struct NeedleModelMethod: GaugeReadingMethod {
         for model in models { try await model.prepare() }
     }
 
-    public func read(_ image: CGImage) async throws -> MethodOutcome {
-        MethodOutcome(try await pipeline.read(image))
+    public func read(
+        _ image: CGImage, onEvent: RecognitionEventHandler?
+    ) async throws -> MethodOutcome {
+        MethodOutcome(try await pipeline.read(image, onEvent: onEvent))
     }
 
     /// The value that what was found points to, even if it failed a check, so that something is
