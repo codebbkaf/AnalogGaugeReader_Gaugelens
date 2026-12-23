@@ -104,6 +104,38 @@ import Testing
         #expect(excluded.image === image)
     }
 
+    /// On a black dial, bold white print (a brand name above the hub) stands out as much as a
+    /// needle would, but it does not run from the hub. An orange needle on such a dial was once
+    /// painted out as a setpoint hand.
+    @Test(arguments: [0.15, 0.4, 0.65, 0.9])
+    func aRedNeedleAloneOnADarkDialWithBoldPrintIsNotASetpointHand(fraction: Double) throws {
+        var gauge = GaugeParameters()
+        gauge.isDark = true
+        gauge.needleFraction = fraction
+        gauge.needleColor = .orange
+        let dial = GaugeFixture(gauge).cgImage
+        let (center, radius) = Self.pixels(gauge)
+        let context = try #require(CGContext(
+            data: nil, width: dial.width, height: dial.height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(dial, in: CGRect(x: 0, y: 0, width: dial.width, height: dial.height))
+        // Three white letters from 0.3 to 0.55 radii above the hub (bottom-left origin here).
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        let bottom = Double(dial.height) - center.y + 0.3 * radius
+        for letter in -1...1 {
+            context.fill(CGRect(
+                x: center.x + (Double(letter) * 0.2 - 0.07) * radius, y: bottom,
+                width: 0.14 * radius, height: 0.25 * radius))
+        }
+        let image = try #require(context.makeImage())
+
+        let lines = SetpointHands.find(in: image, center: center, radius: radius)
+        #expect(lines.map(\.color) == [.red])
+        #expect(SetpointHands.setpoints(
+            among: lines, in: image, center: center, radius: radius).isEmpty)
+    }
+
     @Test func oneHandBesideAClearNeedleIsASetpointHand() {
         var gauge = GaugeParameters()
         gauge.needleFraction = 0.2

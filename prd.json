@@ -180,8 +180,8 @@
         "Tests pass"
       ],
       "priority": 11,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "README: trace colour table, setpoint-hand handling, estimate and candidates, limits, generating/importing TestImages/setpoint-hands/, how to run the opt-in measurements. Setpoint set (Release): within 3% gaugelens 56->63, mv2npp 23->58, checked 53->62; setpoint taken for needle 9/1/8 -> 0/1/0; two candidates 5/4/5, one right 5/4/5. Regression: the 30-dial occlusion harness was never committed, so RegressionReportTests recreates it (none, needleOverNumber, scaleHidden, tipHidden, hubHidden) and an opt-in photo-folder run; both measured on HEAD and on a worktree at 44512bf (US-002, before any pipeline change): all 450 occlusion readings identical. Reference photos (12 pasted + analog_with_arrow_note): photo08 (orange needle on a black dial) had regressed in all three methods (lone orange line judged a setpoint hand because white print gave contrast >= 0.25). Fixed: a lone colour is a setpoint only if NeedleEstimate still finds a needle from the hub; test aRedNeedleAloneOnADarkDialWithBoldPrintIsNotASetpointHand fails on the old rule. After the fix all 12 photos give identical results before/after; analog_with_arrow_note is wrong both before and after (listed in README)."
     }
   ]
 }

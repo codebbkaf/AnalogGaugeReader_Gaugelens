@@ -27,6 +27,7 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - Pipeline estimate only runs when setpoint hands were found (`GaugeReadingPipeline.needsEstimate`); it returns `partial(.needleEstimated)` so `NeedleModelMethod.guess` makes the low-confidence value. A new `PartialGaugeAnalysis.Reason` needs strings in ComparisonView's three switches.
 - Two candidates: `NeedleDetection.isTipCertain == false` means the needle may point +180°. The pipeline settles it by the gap (`GaugeReadingPipeline.settlingTip`, `gapTolerance` 5%) before emitting `.needle(..., candidate: .a/.b)`; `NeedleModelMethod.guess` builds `MethodOutcome.Alternative` from `GaugeCalibration.extrapolated(atAngle:)` (value + how far outside the marks). Adding an associated value to `MethodOutcome.value` or `.needle` breaks every positional pattern match (tests, ComparisonView, TraceOverlay): grep `case .value(` / `.needle(`.
 - Pipeline tests without models: `TrueDial` (Tests/GaugeCoreTests/TrueDial.swift) + `FixedNeedle` (set `.detection`); in Debug a pipeline read of a synthetic image costs ~0.5–1 s, so read big sets in a `withThrowingTaskGroup`.
+- Regression checks: `RegressionReportTests` (opt-in) — `TEST_RUNNER_GAUGE_OCCLUSION_REPORT=1` with `occlusionGaugelens()/occlusionMv2npp()/occlusionChecked()` (30 dials x 5 obstructions, ~4-5 min each in Release) and `TEST_RUNNER_GAUGE_REFERENCE_DIR=<folder>` with `referencePhotos()` (~1 min). It avoids post-US-002 APIs, so to measure "before": `git worktree add /tmp/x <old commit>`, copy the file in, run with another `-derivedDataPath`, diff the printed lines. Copy the reference photos to /tmp with ASCII names first.
 ---
 
 ## 2026-12-23 - US-001
@@ -182,4 +183,16 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - **Learnings for future iterations:**
   - setpoint-02 is a good single-estimate (no candidates) image for UI checks; 04 is the A/B pair one.
   - The UI test prints `app.staticTexts` labels; the combined accessibility element of a card gives all its texts in one line, handy to check wording without reading screenshots.
+---
+
+## 2026-12-24 - US-011
+- README: new sections 辨識過程標示 (colour table), 紅色與綠色的設定指針 (find/judge/remove, estimate, A/B candidates, results tables, regression check, limits), 設定指針測試圖 (generate + import); 測試 lists the opt-in measurement commands.
+- `RegressionReportTests` (new, opt-in): the README's old 30-dial occlusion table had no committed harness, so this recreates it on `GaugeTestSet.make(count: 30, seed: 77)` with five obstructions (none, needle moved onto a numbered mark, grey sector over a third of the scale opposite the needle, grey disc 0.15 R at 0.72 R along the needle, grey disc 0.18 R on the hub), plus a folder-of-photos run. Uses Mirror to get the value so it compiles before and after `MethodOutcome.value` gained `alternative`.
+- Regression found and fixed: reference photo08 (orange needle on a black dial, ~41 psi) regressed in all three methods (before ~41, after 9.7/47.4). One lone red line + white print ("VLS", numbers) contrast 0.263 >= 0.25 → the needle was painted out as a setpoint hand. `SetpointHands.setpoints(among:)` now also needs `NeedleEstimate.angle` (line continuing from the hub) to find a needle for a lone colour. On the setpoint set's lone-hand cases the estimate always gave confidence 1.0, and nil for lone red needles, so nothing else changed. New test `aRedNeedleAloneOnADarkDialWithBoldPrintIsNotASetpointHand` (white blocks above the hub on a dark dial) fails for all 4 arguments on the old rule.
+- Files: README.md, Packages/GaugeKit/Sources/GaugeCore/SetpointHands.swift, Packages/GaugeKit/Tests/GaugeCoreTests/{RegressionReportTests (new), SetpointHandsTests}.swift
+- Verified (Release, models): SetpointReportTests ×3 `** TEST SUCCEEDED **`: within 3% 63/58/62 (baseline 56/23/53), wrong-on-setpoint 0/1/0 (9/1/8), two candidates 5/4/5, one right 5/4/5 — same as after US-008. Occlusion on HEAD and on a worktree at 44512bf: all 450 readings identical (gaugelens 27/27/25/27/28, mv2npp 27/27/25/26/25, checked 27/27/25/26/26 for none/needleOverNumber/scaleHidden/tipHidden/hubHidden). Reference photos: 12 pasted photos identical before/after once fixed; analog_with_arrow_note wrong both times (gaugelens 4.64 → 13.82 low needleBeyondMarks; mv2npp/checked dialNotFound both times). Whole GaugeKit suite `** TEST SUCCEEDED **` (22 + 117 tests); app iOS Simulator build `** BUILD SUCCEEDED **`. No UI change, no screenshot needed.
+- **Learnings for future iterations:**
+  - Synthetic dials never reproduce "bold white print on a black dial" (their print is thin, max contrast ~0.16), so rules tuned on GaugeFixtures can still fail on real dark dials; draw blocks onto the rendered image to test that.
+  - The reference folder has 12 pasted photos plus analog_with_arrow_note.png (the PRD says 11).
+  - The e5rt lines in model runs are TextRecognition bundle warnings; a real timeout would be an error from the model.
 ---

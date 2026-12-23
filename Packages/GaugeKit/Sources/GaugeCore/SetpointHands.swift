@@ -153,7 +153,8 @@ enum SetpointHands {
     }
 
     /// The lines that are setpoint hands: red and green ones together, or lines of one colour
-    /// when a dark needle shows clearly elsewhere. A lone red line is the needle.
+    /// when a dark needle shows clearly elsewhere and runs from the hub (`NeedleEstimate` finds
+    /// it). A lone red line is the needle, also on a black dial with white print.
     ///
     /// - Parameters:
     ///   - center: Pixels.
@@ -167,7 +168,11 @@ enum SetpointHands {
         let rest = removed(lines, from: image, center: center, radius: radius) ?? image
         let angles = (0..<360).map(Double.init)
         let contrast = NeedleLine.contrast(in: rest, center: center, radius: radius, angles: angles)
-        return (contrast.max() ?? 0) >= needleContrast ? lines : []
+        guard (contrast.max() ?? 0) >= needleContrast else { return [] }
+        // White print on a black dial has that much contrast too; a needle also runs from the hub.
+        let needle = NeedleEstimate.angle(
+            in: rest, center: center, radius: radius, excluding: lines.map(\.angle))
+        return needle == nil ? [] : lines
     }
 
     /// The image with the hands painted in the colour of the dial around them, the way
