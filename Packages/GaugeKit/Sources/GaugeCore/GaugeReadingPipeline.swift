@@ -75,11 +75,23 @@ public struct GaugeReadingPipeline: Sendable {
         self.needleFinder = needleFinder
     }
 
-    /// - Parameter image: Must already be upright.
+    /// - Parameters:
+    ///   - image: Must already be upright.
+    ///   - onEvent: Told what each stage found, in the order found, ending with the value.
     /// - Throws: The error of the dial reader or needle finder, or `CancellationError`.
-    public func read(_ image: CGImage) async throws -> GaugeReadingOutcome {
+    public func read(
+        _ image: CGImage, onEvent: RecognitionEventHandler? = nil
+    ) async throws -> GaugeReadingOutcome {
+        let outcome = try await outcome(of: image, onEvent: onEvent)
+        onEvent?(.value(MethodOutcome(outcome)))
+        return outcome
+    }
+
+    private func outcome(
+        of image: CGImage, onEvent: RecognitionEventHandler?
+    ) async throws -> GaugeReadingOutcome {
         try Task.checkCancellation()
-        let dial = try await reader.readDial(in: image)
+        let dial = try await reader.readDial(in: image, onEvent: onEvent)
         try Task.checkCancellation()
         guard var calibration = GaugeCalibration(
             dial, imageWidth: Double(image.width), imageHeight: Double(image.height))
@@ -87,6 +99,10 @@ public struct GaugeReadingPipeline: Sendable {
             return .needsCalibration(PartialGaugeAnalysis(reason: .dialNotFound, dial: dial))
         }
         let needle = try await findNeedle(in: image, calibration)
+        if let needle, let onEvent {
+            onEvent(Self.event(
+                for: needle, calibration, Double(image.width) / Double(image.height)))
+        }
         func partial(_ reason: PartialGaugeAnalysis.Reason) -> GaugeReadingOutcome {
             .needsCalibration(PartialGaugeAnalysis(
                 reason: reason, calibration: calibration, needle: needle, dial: dial))
@@ -123,6 +139,21 @@ public struct GaugeReadingPipeline: Sendable {
             in: image, center: calibration.center, radius: calibration.radius)
         try Task.checkCancellation()
         return needle
+    }
+
+    /// Where a finder gives no points, the pivot is the dial's centre and the tip is at 80% of
+    /// its radius.
+    private static func event(
+        for needle: NeedleDetection, _ calibration: GaugeCalibration, _ aspect: Double
+    ) -> RecognitionEvent {
+        let pivot = needle.pivot ?? calibration.center
+        let radians = needle.angle * .pi / 180
+        let reach = 0.8 * calibration.radius
+        let tip = needle.tip ?? NormalizedPoint(
+            x: pivot.x + reach * sin(radians), y: pivot.y - reach * cos(radians) * aspect)
+        return .needle(
+            pivot: pivot, tip: tip, angle: needle.angle, confidence: needle.confidence,
+            isEstimated: false)
     }
 }
 

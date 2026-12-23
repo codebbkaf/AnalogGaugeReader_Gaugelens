@@ -52,16 +52,7 @@ public struct NeedleModelMethod: GaugeReadingMethod {
     }
 
     public func read(_ image: CGImage) async throws -> MethodOutcome {
-        switch try await pipeline.read(image) {
-        case .reading(let analysis):
-            .value(
-                analysis.reading.value, unit: analysis.reading.unit,
-                confidence: analysis.confidence, isOutOfRange: analysis.reading.isOutOfRange,
-                disagreement: analysis.needle.disagreement)
-        case .needsCalibration(let partial):
-            Self.guess(from: partial)
-                ?? .noReading(partial.reason, numbersFound: partial.dial.printedNumberCount ?? 0)
-        }
+        MethodOutcome(try await pipeline.read(image))
     }
 
     /// The value that what was found points to, even if it failed a check, so that something is
@@ -99,5 +90,22 @@ public struct NeedleModelMethod: GaugeReadingMethod {
 
     public func release() async {
         for model in models { await model.unload() }
+    }
+}
+
+extension MethodOutcome {
+    /// What a pipeline's outcome means to someone reading the gauge: a value whenever there is a
+    /// needle and a scale, if need be a guess with low confidence.
+    public init(_ outcome: GaugeReadingOutcome) {
+        switch outcome {
+        case .reading(let analysis):
+            self = .value(
+                analysis.reading.value, unit: analysis.reading.unit,
+                confidence: analysis.confidence, isOutOfRange: analysis.reading.isOutOfRange,
+                disagreement: analysis.needle.disagreement)
+        case .needsCalibration(let partial):
+            self = NeedleModelMethod.guess(from: partial)
+                ?? .noReading(partial.reason, numbersFound: partial.dial.printedNumberCount ?? 0)
+        }
     }
 }

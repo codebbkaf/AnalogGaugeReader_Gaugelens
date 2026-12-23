@@ -83,7 +83,9 @@ public actor NeedleModel: NeedleFinding {
         guard hypot(dx, dy) > 1e-6 else { return nil }
         return NeedleDetection(
             angle: GaugeAngle.normalized(atan2(dx, -dy) * 180 / .pi),
-            confidence: min(1, max(0, points.confidence)))
+            confidence: min(1, max(0, points.confidence)),
+            pivot: NormalizedPoint(x: pivot.x / width, y: pivot.y / height),
+            tip: NormalizedPoint(x: points.tip.x / width, y: points.tip.y / height))
     }
 
     public func locateDial(in image: CGImage) async throws -> DialGeometry? {

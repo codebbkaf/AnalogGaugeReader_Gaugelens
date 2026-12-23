@@ -19,6 +19,7 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - Env vars for tests: `TEST_RUNNER_X=...` on the xcodebuild command line reaches the tests as `X` (prefix stripped). Opt-in tests use `@Test(.enabled(if: ProcessInfo.processInfo.environment["X"] != nil, "..."))`.
 - Setpoint measurement: `TEST_RUNNER_GAUGE_SETPOINT_REPORT=1 xcodebuild test ... -configuration Release ENABLE_TESTABILITY=YES -derivedDataPath /tmp/glr -only-testing:'GaugeCoreTests/SetpointReportTests/<gaugelens|mv2npp|checked>()'` (~1 min each); grep `SETPOINT` in the log. Export: `TEST_RUNNER_GAUGE_SETPOINT_OUTPUT=<dir> ... -only-testing:'GaugeFixturesTests/SetpointExportTests'` (Debug is fine, ~12 s).
 - The user's reference photos are in the ORIGINAL project's untracked `reference/` folder (web images, do not copy them into this repo).
+- Trace events: `RecognitionEvent` (GaugeCore/RecognitionEvent.swift), handler type `RecognitionEventHandler?`. Dial stages are emitted by `PrintedScaleReader.readDial(in:onEvent:)`, needle and value by `GaugeReadingPipeline.read(_:onEvent:)`; new stages (setpoint hands, estimates) should emit in pipeline order before `.needle`. `MethodOutcome(GaugeReadingOutcome)` is the one conversion to a method's outcome.
 ---
 
 ## 2026-12-23 - US-001
@@ -50,4 +51,18 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - In besideNeedle and coveringTip images a setpoint hand is within 3% of the true value by construction, so "equals a setpoint ±3%" counts correct readings too; the meaningful count for US-006 is "equals a setpoint AND wrong" (9 / 1 / 8). US-006's "half or fewer" target should use that.
   - mv2npp alone is weak on this set (23/70) mostly from imprecise angles, not setpoints; checked follows gaugelens closely.
   - Several wrong-on-setpoint images are withStickers (hands far from the needle), i.e. the model picked a coloured hand over a clearly visible black needle.
+---
+
+## 2026-12-24 - US-003
+- `RecognitionEvent` (numbers, dialArea(crop:), center(source:), scaleEnds, setpointHands, needle(pivot:tip:angle:confidence:isEstimated:), value), `TracedNumber`, `TracedHand`, `RecognitionEventHandler`.
+- `DialReading.readDial(in:onEvent:)` with a silent default; `PrintedScaleReader` implements it: numbers (deduplicated across the two Vision sizes, `isUsed` when the chosen scale took that word) -> dialArea (bounds + crop rect of the enlarged re-read) -> center (.model when `CircularScale.around` was used) -> scaleEnds (lowest/highest label). Without a scale: numbers, and dialArea only if there was a crop.
+- `GaugeReadingPipeline.read(_:onEvent:)` (default nil, old behaviour) emits `.needle` right after its findNeedle (pivot/tip from the detection, else centre and 0.8 radius along the angle) and always `.value(MethodOutcome(outcome))` last. `MethodOutcome.init(GaugeReadingOutcome)` now holds the conversion that `NeedleModelMethod.read` had.
+- `NeedleDetection.pivot`/`tip` (normalized, optional). `NeedleModel` fills them (the pose pivot after its dial-centre replacement); `CheckedNeedle` takes the winner's on dispute and a confidence-weighted mix on agreement.
+- `PrintedText` got `width`/`height` (Vision box, default 0) for number boxes.
+- Files: Sources/GaugeCore/{RecognitionEvent (new), DialReading, PrintedScaleReader, GaugeReadingPipeline, GaugeReadingMethod, NeedleFinding, NeedleModels, CheckedNeedle, TextFinder}.swift, Tests/GaugeCoreTests/RecognitionEventTests.swift
+- Verified: RecognitionEventTests 4 tests passed (full flow with real Vision + gaugelens / pose / checked on a 720x600 off-centre synthetic gauge: event order exactly numbers, dialArea, center, scaleEnds, needle, value; centre, pivot and tip within 0.05 radii; used number boxes at the printed positions). Whole GaugeKit suite `** TEST SUCCEEDED **` (22 + 88 tests). App iOS Simulator build `** BUILD SUCCEEDED **`.
+- **Learnings for future iterations:**
+  - The dial reader calls the needle finder itself (to place the scale ends) and the pipeline calls it again; only the pipeline's call is reported, so a finder must not emit events itself or `.needle` would appear twice.
+  - Swift Testing output in xcodebuild uses SF Symbol glyphs, not ✔/✘; grep `Test run with|recorded an issue|TEST SUCCEEDED` instead.
+  - `CheckedNeedle.combined` needs the trailing `contrast` closure even for nil inputs.
 ---

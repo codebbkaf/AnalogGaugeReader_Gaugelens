@@ -58,12 +58,23 @@ public struct CheckedNeedle: NeedleFinding {
             let better = lines.count == 2 && lines[1] > lines[0] ? b : a
             return NeedleDetection(
                 angle: better.angle, confidence: min(better.confidence, disputedConfidence),
-                disagreement: abs(difference))
+                disagreement: abs(difference), pivot: better.pivot, tip: better.tip)
         }
         // Even a model that is unsure of itself confirms the other.
         let (weightA, weightB) = (max(a.confidence, 0.05), max(b.confidence, 0.05))
+        let share = weightB / (weightA + weightB)
         return NeedleDetection(
-            angle: GaugeAngle.normalized(a.angle + difference * weightB / (weightA + weightB)),
-            confidence: min(1, max(a.confidence, b.confidence, agreedConfidence)))
+            angle: GaugeAngle.normalized(a.angle + difference * share),
+            confidence: min(1, max(a.confidence, b.confidence, agreedConfidence)),
+            pivot: mix(a.pivot, b.pivot, share), tip: mix(a.tip, b.tip, share))
+    }
+
+    /// Between two points, `share` of the way from the first to the second; either if only one
+    /// is known.
+    private static func mix(
+        _ a: NormalizedPoint?, _ b: NormalizedPoint?, _ share: Double
+    ) -> NormalizedPoint? {
+        guard let a, let b else { return a ?? b }
+        return NormalizedPoint(x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share)
     }
 }

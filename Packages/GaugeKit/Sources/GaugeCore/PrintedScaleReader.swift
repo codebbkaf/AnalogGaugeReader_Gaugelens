@@ -24,6 +24,12 @@ public struct PrintedScaleReader: DialReading {
     }
 
     public func readDial(in image: CGImage) async throws -> DialObservation {
+        try await readDial(in: image, onEvent: nil)
+    }
+
+    public func readDial(
+        in image: CGImage, onEvent: RecognitionEventHandler?
+    ) async throws -> DialObservation {
         var words = try await findWords(image)
         try Task.checkCancellation()
         let (width, height) = (Double(image.width), Double(image.height))
@@ -31,9 +37,13 @@ public struct PrintedScaleReader: DialReading {
         var scales = CircularScale.find(in: numbers, width: width, height: height)
         // Set when too few numbers were read and the model's view of the dial had to help.
         var modelEnds: [CircularScale.ModelEnd]?
+        // The part of the photo that was read again, in pixels.
+        var crop: CGRect?
         if scales.isEmpty, let geometry = try await needleFinder.locateDial(in: image) {
             // In a dial that is small in the photo, the numbers are easier to read enlarged.
-            words += try await Self.words(around: geometry, in: image, findWords)
+            let enlarged = try await Self.words(around: geometry, in: image, findWords)
+            words += enlarged.words
+            crop = enlarged.area
             try Task.checkCancellation()
             numbers = Self.numbers(in: words)
             scales = CircularScale.find(in: numbers, width: width, height: height)
@@ -43,9 +53,18 @@ public struct PrintedScaleReader: DialReading {
             }
         }
         let printedNumberCount = Set(numbers.map(\.value)).count
+        onEvent?(.numbers(Self.traced(words, usedBy: scales.first, width, height)))
+        let cropArea = crop.map {
+            NormalizedRect(
+                minX: $0.minX / width, minY: $0.minY / height, maxX: $0.maxX / width,
+                maxY: $0.maxY / height)
+        }
         guard let scale = scales.first, let first = scale.numbers.first,
               let last = scale.numbers.last
-        else { return DialObservation(printedNumberCount: printedNumberCount) }
+        else {
+            if let cropArea { onEvent?(.dialArea(cropArea, crop: cropArea)) }
+            return DialObservation(printedNumberCount: printedNumberCount)
+        }
 
         // A model's pivot is exact, whereas the round edges can belong to something else.
         let center: (x: Double, y: Double) = modelEnds != nil
@@ -60,6 +79,10 @@ public struct PrintedScaleReader: DialReading {
                 ScaleLabel(value: $0.value, position: NormalizedPoint(x: $0.x / width, y: $0.y / height))
             },
             printedNumberCount: printedNumberCount)
+        if let bounds = dial.bounds { onEvent?(.dialArea(bounds, crop: cropArea)) }
+        onEvent?(.center(
+            NormalizedPoint(x: center.x / width, y: center.y / height),
+            source: modelEnds != nil ? .model : .printedNumbers))
         for end in modelEnds ?? [] {
             let label = scale.label(end.value, at: end.angle, width, height)
             if end.isStart {
@@ -110,7 +133,49 @@ public struct PrintedScaleReader: DialReading {
                 dial.labels.append(scale.label(next, width, height))
             }
         }
+        if let start = dial.labels.min(by: { $0.value < $1.value }),
+           let end = dial.labels.max(by: { $0.value < $1.value }), start.value < end.value {
+            onEvent?(.scaleEnds(start: start.position, end: end.position))
+        }
         return dial
+    }
+
+    /// One for each number that was read, without the repeats that come from reading at several
+    /// sizes.
+    private static func traced(
+        _ words: [PrintedText], usedBy scale: CircularScale?, _ width: Double, _ height: Double
+    ) -> [TracedNumber] {
+        var traced: [(number: TracedNumber, x: Double, y: Double)] = []
+        for word in words {
+            let values = word.numbers
+            guard let fallback = values.first else { continue }
+            // Where the scale took one of the possible meanings of the word, that one.
+            let used = values.first { value in
+                scale?.numbers.contains {
+                    $0.value == value && abs($0.x - word.x) < 0.5 && abs($0.y - word.y) < 0.5
+                } ?? false
+            }
+            let value = used ?? fallback
+            // Large enough to be visible, if the text finder gave no size.
+            let (halfWidth, halfHeight) = (max(word.width, 8) / 2, max(word.height, 8) / 2)
+            let number = TracedNumber(
+                value: value,
+                box: NormalizedRect(
+                    minX: (word.x - halfWidth) / width, minY: (word.y - halfHeight) / height,
+                    maxX: (word.x + halfWidth) / width, maxY: (word.y + halfHeight) / height),
+                isUsed: used != nil)
+            if let index = traced.firstIndex(where: {
+                $0.number.value == value
+                    && hypot($0.x - word.x, $0.y - word.y) < max(halfHeight * 2, 0.01 * width)
+            }) {
+                if number.isUsed, !traced[index].number.isUsed {
+                    traced[index] = (number, word.x, word.y)
+                }
+            } else {
+                traced.append((number, word.x, word.y))
+            }
+        }
+        return traced.map(\.number)
     }
 
     private static func numbers(in words: [PrintedText]) -> [PrintedNumber] {
@@ -123,17 +188,20 @@ public struct PrintedScaleReader: DialReading {
     private static func words(
         around geometry: DialGeometry, in image: CGImage,
         _ findWords: @Sendable (CGImage) async throws -> [PrintedText]
-    ) async throws -> [PrintedText] {
+    ) async throws -> (words: [PrintedText], area: CGRect?) {
         let half = 1.15 * geometry.radius
         let area = CGRect(
             x: geometry.pivot.x - half, y: geometry.pivot.y - half, width: 2 * half,
             height: 2 * half
         ).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
         guard area.width >= 16, area.height >= 16, let crop = image.cropping(to: area)
-        else { return [] }
-        return try await findWords(crop).map { word in
-            PrintedText(text: word.text, x: word.x + area.minX, y: word.y + area.minY)
+        else { return ([], nil) }
+        let words = try await findWords(crop).map { word in
+            PrintedText(
+                text: word.text, x: word.x + area.minX, y: word.y + area.minY, width: word.width,
+                height: word.height)
         }
+        return (words, area)
     }
 
     /// The value of one division, such as "0.01 mm" on a dial indicator. Its numbers count

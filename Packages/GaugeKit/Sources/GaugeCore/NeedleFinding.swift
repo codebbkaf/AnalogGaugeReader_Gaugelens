@@ -8,11 +8,19 @@ public struct NeedleDetection: Codable, Sendable, Hashable {
     /// Degrees between the directions of two models that did not agree. `nil` if only one model
     /// looked, or both agreed.
     public var disagreement: Double?
+    /// Where the model saw the pivot and the tip, in normalized image coordinates, if it says.
+    public var pivot: NormalizedPoint?
+    public var tip: NormalizedPoint?
 
-    public init(angle: Double, confidence: Double, disagreement: Double? = nil) {
+    public init(
+        angle: Double, confidence: Double, disagreement: Double? = nil,
+        pivot: NormalizedPoint? = nil, tip: NormalizedPoint? = nil
+    ) {
         self.angle = angle
         self.confidence = confidence
         self.disagreement = disagreement
+        self.pivot = pivot
+        self.tip = tip
     }
 }
 

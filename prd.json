@@ -51,8 +51,8 @@
         "Tests pass"
       ],
       "priority": 3,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "RecognitionEvent/TracedNumber/TracedHand in GaugeCore/RecognitionEvent.swift. PrintedScaleReader.readDial(in:onEvent:) emits numbers -> dialArea -> center -> scaleEnds; GaugeReadingPipeline.read(_:onEvent:) adds needle and value (MethodOutcome(GaugeReadingOutcome), moved out of NeedleModelMethod). DialReading has a default readDial(in:onEvent:) that reports nothing. NeedleDetection.pivot/tip filled by NeedleModel and CheckedNeedle. setpointHands is defined but emitted from US-006. Tests: RecognitionEventTests (gaugelens, pose, checked full flow: order exact, centre/pivot/tip <= 0.05 radii)."
     },
     {
       "id": "US-004",

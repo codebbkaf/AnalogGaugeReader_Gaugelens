@@ -7,6 +7,9 @@ struct PrintedText: Sendable, Hashable {
     var text: String
     var x: Double
     var y: Double
+    /// Size of the word's box; 0 where it is not known.
+    var width = 0.0
+    var height = 0.0
 }
 
 /// Finds printed text with Apple's Vision framework, on the device.
@@ -69,7 +72,9 @@ public enum TextFinder {
                     ?? observation.boundingBox
                 return PrintedText(
                     text: String(word), x: box.midX * Double(image.width),
-                    y: (1 - box.midY) * Double(image.height))
+                    y: (1 - box.midY) * Double(image.height),
+                    width: box.width * Double(image.width),
+                    height: box.height * Double(image.height))
             }
         }
     }
