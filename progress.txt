@@ -116,3 +116,12 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - Removing the hands sends needle finders to whatever remains; where a hand covered the tip, that is the tail (heavy-tail gauges) or nothing. US-007 should take its excluded angles from `setpoints.hands` in `GaugeReadingPipeline.outcome(of:onEvent:)`.
   - Swift Testing `-only-testing` needs the trailing `()` on a test function name, or nothing runs and the run still says TEST SUCCEEDED.
 ---
+
+## 2026-12-24 - US-005 (finished: passes true)
+- No code changes. Reran the simulator check now that US-006 emits `.setpointHands`: fresh Release build of the app, new "tmp" iPhone 17 simulator (deleted afterwards), `setpoint-05.png` via addmedia, existing /tmp/us005-ui UI test (`** TEST SUCCEEDED **`).
+- Screenshots: all three method cards (gaugelens 58.85, mv2npp 59.36, checked 59.1 °C; answer 59.31) show the red and green dashed lines lying on the setpoint hands from the yellow centre, plus the number boxes, dial box, 起/終 and the orange needle line. The full-screen viewer shows the same, with the legend including 設定指針（紅／綠）.
+- Typecheck (Debug, generic iOS Simulator) `** BUILD SUCCEEDED **`. Package tests not rerun (no GaugeKit changes).
+- **Learnings for future iterations:**
+  - /tmp/us005-ui (xcodegen Drive project + T.swift) can be reused for the US-009/US-010 screenshot checks: change the test, copy the image to /tmp/us005-ui/gauge.png, create/boot the simulator, addmedia, install /tmp/glr-app/Build/Products/Release-iphonesimulator/AnalogGaugeReader_Gaugelens.app (build with `-configuration Release`), then `xcodebuild test -project Drive.xcodeproj -scheme Drive -destination "id=<udid>" -derivedDataPath /tmp/us005-ui/dd` (~1 min).
+  - Claude Code's sandbox rejects `cd X && rm -rf rel/*`; use absolute paths in rm.
+---

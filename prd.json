@@ -84,8 +84,8 @@
         "模擬器驗證（取代 dev-browser）：用 `TestImages/setpoint-hands/` 的一張圖跑三種做法，截圖可見圓心、數字框、指針線與設定指針虛線"
       ],
       "priority": 5,
-      "passes": false,
-      "notes": "UI done and verified EXCEPT the red/green setpoint dashed lines: nothing emits RecognitionEvent.setpointHands until US-006, so the simulator screenshot (setpoint-05.png, 3 methods) shows centre, number boxes (blue used / grey dashed unused), dial box, scale ends 起/終 and the orange needle line, but no setpoint dashes. The drawing code for setpointHands exists (TraceOverlay.swift, dashed red/green from the centre to 0.9 x dial half-size) but was never observed. TO FINISH: after US-006 emits .setpointHands, rerun the simulator check on a setpoint-hands image; if the dashes show, set passes true (no other work left). Also verified: full-screen viewer + pinch zoom, legend, aspect-fit alignment on a 480x640 photo, two columns in landscape. UPDATE after US-006: the pipeline now emits .setpointHands (after scaleEnds, before needle) whenever red+green hands are found, so only the simulator screenshot is left."
+      "passes": true,
+      "notes": "All criteria verified. Final simulator check (after US-006) with TestImages/setpoint-hands/setpoint-05.png (480x640, red + green hands), all 3 methods (gaugelens 58.85, mv2npp 59.36, checked 59.1 °C; answer 59.31): every card shows the yellow centre, blue used / grey dashed unused number boxes, white dial box, purple 起/終, orange needle line + tip dot, and red and green dashed lines lying on the setpoint hands. Full-screen viewer, pinch zoom, legend, aspect-fit alignment and landscape two columns verified earlier."
     },
     {
       "id": "US-006",
