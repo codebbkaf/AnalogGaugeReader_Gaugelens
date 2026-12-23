@@ -161,3 +161,15 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - Exactly 1.5× contrast is a floating-point edge (0.3 vs 1.5 × 0.2 fails); keep test numbers clear of the threshold.
   - On a 270° scale, the other end of a needle in the middle third points into the gap, so most pairs are settled to one value; pairs only remain near the scale ends.
 ---
+
+## 2026-12-24 - US-009
+- `ComparisonView` (MethodResultView): `@State chosenCandidate: NeedleCandidate?` (nil = the method's choice, A), reset by `.onChange(of: isFinished)` when a new reading starts. With `MethodOutcome.value(..., alternative:)` the card shows 「指針頭尾不易分辨，請選擇指針尖端所指的讀值」 and buttons 「A：<值>」「B：<值>」 (bordered, selected one orange with a check, `.isSelected` trait), plus a note when B lies outside the scale. Choosing B replaces the big value (and out-of-range flag) with the alternative's; 「使用者選擇（A/B）」 appears once the user taps. The picker sits OUTSIDE the `.accessibilityElement(children: .combine)` block so the buttons stay separate elements.
+- `TraceOverlay`: `TraceSummary.Needle.candidate`; `TracedPhoto`/`TraceOverlay`/`TracedPhotoViewer` take `selectedCandidate`; candidate needles are dashed except the selected one (solid), tips tagged 「A」/「B」 (with 「推估」 when estimated). `NeedleCandidate.title` extension in TraceOverlay.swift.
+- Files: AnalogGaugeReader_Gaugelens/{ComparisonView, TraceOverlay}.swift
+- Verified: Typecheck (Debug) and Release iOS Simulator builds `** BUILD SUCCEEDED **`. Simulator UI test `** TEST SUCCEEDED **` with TestImages/setpoint-hands/setpoint-04.png (heavyTail, truth 1.2905 MPa): gaugelens and mv2npp cards show A：1.32 MPa / B：0.25 MPa, the photo shows A solid + B dashed with A/B tags; after tapping B the big value is 0.25 MPa with 使用者選擇（B） and the B line turns solid, the A line dashed; 重新辨識 brings back 1.32 MPa with A selected and no 使用者選擇. No GaugeKit changes, so package tests were not rerun.
+- Observation for US-011: setpoint-12 (heavyTail coveringTip) in the app gave ONE value 7.91 °C (the tail; truth 74.19) and no candidates, while the Release SetpointReportTests gave a pair with A right. The photo-library round trip (re-encode) changes the image enough to flip the estimate's tip certainty. Worth listing as a limitation.
+- **Learnings for future iterations:**
+  - XCUITest taps on a button hidden under the `.safeAreaInset` bottom bar (重新辨識) report success but hit the bar; `app.swipeUp()` first so the button is above it.
+  - To switch the test photo, `simctl erase` the "tmp" simulator, boot, addmedia, reinstall the app (the picker's firstMatch is otherwise ambiguous).
+  - Buttons inside a `.accessibilityElement(children: .combine)` container are merged away; keep interactive controls outside it.
+---

@@ -150,8 +150,8 @@
         "模擬器驗證（取代 dev-browser）：用一張粗尾指針測試圖，截圖可見 A／B 按鈕與兩條虛線；點 B 後大字讀值改變、B 線變實線"
       ],
       "priority": 9,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "ComparisonView MethodResultView: chosenCandidate (@State, nil = A) reset when the state leaves .finished; candidate picker (outside the combined accessibility block) shows the hint and A/B bordered buttons (selected one orange with a check). Big value = alternative.value when B is chosen, note 使用者選擇（A/B）. TraceOverlay: TraceSummary.Needle.candidate; candidate needles dashed except the selected one (solid), tip tags A/B (+ 推估); selection also passed to the full-screen viewer. Simulator: setpoint-04.png (heavyTail, truth 1.29 MPa): A 1.32 / B 0.25 buttons, both lines dashed except A; after tapping B the value is 0.25 MPa 使用者選擇（B） and the B line is solid; 重新辨識 restores 1.32. setpoint-12 gave no candidates in the app (single wrong tail reading 7.91) although the Release report gives a pair - see progress.txt."
     },
     {
       "id": "US-010",

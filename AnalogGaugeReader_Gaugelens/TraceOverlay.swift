@@ -5,12 +5,18 @@ import SwiftUI
 struct TracedPhoto: View {
     let image: CGImage
     let events: [RecognitionEvent]
+    /// Which of two needle candidates is chosen; drawn solid, the other dashed.
+    var selectedCandidate: NeedleCandidate = .a
 
     var body: some View {
         Image(image, scale: 1, label: Text("儀表照片"))
             .resizable()
             .scaledToFit()
-            .overlay { TraceOverlay(events: events, imageSize: Self.size(of: image)) }
+            .overlay {
+                TraceOverlay(
+                    events: events, imageSize: Self.size(of: image),
+                    selectedCandidate: selectedCandidate)
+            }
     }
 
     static func size(of image: CGImage) -> CGSize {
@@ -23,11 +29,12 @@ struct TracedPhoto: View {
 struct TraceOverlay: View {
     let events: [RecognitionEvent]
     let imageSize: CGSize
+    var selectedCandidate: NeedleCandidate = .a
 
     var body: some View {
         Canvas { context, size in
             let picture = TraceGeometry(imageSize: imageSize, in: size)
-            Self.draw(TraceSummary(events), picture, in: &context)
+            Self.draw(TraceSummary(events), picture, selected: selectedCandidate, in: &context)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -42,7 +49,8 @@ struct TraceOverlay: View {
     private static let dashes: [CGFloat] = [6, 4]
 
     private static func draw(
-        _ trace: TraceSummary, _ picture: TraceGeometry, in context: inout GraphicsContext
+        _ trace: TraceSummary, _ picture: TraceGeometry, selected: NeedleCandidate,
+        in context: inout GraphicsContext
     ) {
         if let area = trace.dialArea {
             stroke(Path(picture.rect(area.bounds)), dial, width: 1, in: &context)
@@ -83,10 +91,15 @@ struct TraceOverlay: View {
             var line = Path()
             line.move(to: pivot)
             line.addLine(to: tip)
-            stroke(line, Self.needle, width: 3, dashed: needle.isEstimated, in: &context)
+            // Two candidates: both dashed, the chosen one solid.
+            let dashed = needle.candidate.map { $0 != selected } ?? needle.isEstimated
+            stroke(line, Self.needle, width: 3, dashed: dashed, in: &context)
             dot(tip, Self.needle, radius: 5, in: &context)
-            if needle.isEstimated {
-                label("推估", Self.needle, at: tip, anchor: .bottomLeading, in: &context)
+            var tags: [String] = []
+            if let candidate = needle.candidate { tags.append(candidate.title) }
+            if needle.isEstimated { tags.append("推估") }
+            if !tags.isEmpty {
+                label(tags.joined(separator: " "), Self.needle, at: tip, anchor: .bottomLeading, in: &context)
             }
         }
         if let center = trace.center {
@@ -171,6 +184,7 @@ struct TraceSummary {
         var pivot: NormalizedPoint
         var tip: NormalizedPoint
         var isEstimated: Bool
+        var candidate: NeedleCandidate?
     }
 
     var numbers: [TracedNumber] = []
@@ -188,8 +202,9 @@ struct TraceSummary {
             case .center(let point, _): center = point
             case .scaleEnds(let start, let end): scaleEnds = (start, end)
             case .setpointHands(let hands): self.hands = hands
-            case .needle(let pivot, let tip, _, _, let isEstimated, _):
-                needles.append(Needle(pivot: pivot, tip: tip, isEstimated: isEstimated))
+            case .needle(let pivot, let tip, _, _, let isEstimated, let candidate):
+                needles.append(Needle(
+                    pivot: pivot, tip: tip, isEstimated: isEstimated, candidate: candidate))
             case .value: break
             }
         }
@@ -259,6 +274,7 @@ struct TracedPhotoViewer: View {
     let title: String
     let image: CGImage
     let events: [RecognitionEvent]
+    var selectedCandidate: NeedleCandidate = .a
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
@@ -267,7 +283,7 @@ struct TracedPhotoViewer: View {
 
     var body: some View {
         NavigationStack {
-            TracedPhoto(image: image, events: events)
+            TracedPhoto(image: image, events: events, selectedCandidate: selectedCandidate)
                 .scaleEffect(scale)
                 .offset(offset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -313,5 +329,15 @@ struct TracedPhotoViewer: View {
                     height: lastOffset.height + $0.translation.height)
             }
             .onEnded { _ in lastOffset = offset }
+    }
+}
+
+extension NeedleCandidate {
+    /// How a candidate is named on the photo and its button.
+    var title: String {
+        switch self {
+        case .a: "A"
+        case .b: "B"
+        }
     }
 }

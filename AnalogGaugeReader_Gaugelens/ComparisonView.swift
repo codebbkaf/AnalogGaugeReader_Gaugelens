@@ -66,11 +66,27 @@ private struct MethodResultView: View {
     /// What the method has found so far; drawn as soon as it arrives.
     let trace: [RecognitionEvent]
     @State private var isPhotoEnlarged = false
+    /// The candidate the user tapped; `nil` means the method's own choice, A.
+    @State private var chosenCandidate: NeedleCandidate?
+
+    private var selectedCandidate: NeedleCandidate { chosenCandidate ?? .a }
+
+    private var isFinished: Bool {
+        if case .finished = state { true } else { false }
+    }
+
+    /// The two candidate values when the needle's tip and tail look alike.
+    private var candidates: (a: Double, b: MethodOutcome.Alternative, unit: String)? {
+        guard case .finished(let outcome, _, _) = state,
+              case .value(let value, let unit, _, _, _, _, let alternative?) = outcome
+        else { return nil }
+        return (value, alternative, unit)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { isPhotoEnlarged = true } label: {
-                TracedPhoto(image: image, events: trace)
+                TracedPhoto(image: image, events: trace, selectedCandidate: selectedCandidate)
                     .frame(maxWidth: .infinity)
                     .clipShape(.rect(cornerRadius: 8))
             }
@@ -83,13 +99,58 @@ private struct MethodResultView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            if let candidates {
+                candidatePicker(candidates)
+            }
             TraceLegend()
         }
         .padding()
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 16))
         .fullScreenCover(isPresented: $isPhotoEnlarged) {
-            TracedPhotoViewer(title: method.name, image: image, events: trace)
+            TracedPhotoViewer(
+                title: method.name, image: image, events: trace,
+                selectedCandidate: selectedCandidate)
         }
+        // A new reading starts with the method's own choice again.
+        .onChange(of: isFinished) { _, finished in
+            if !finished { chosenCandidate = nil }
+        }
+    }
+
+    private func candidatePicker(
+        _ candidates: (a: Double, b: MethodOutcome.Alternative, unit: String)
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("指針頭尾不易分辨，請選擇指針尖端所指的讀值")
+                .font(.subheadline)
+            HStack(spacing: 10) {
+                candidateButton(.a, value: candidates.a, unit: candidates.unit)
+                candidateButton(.b, value: candidates.b.value, unit: candidates.unit)
+            }
+            if !candidates.b.isInRange {
+                note("B 的方向略超出刻度範圍。")
+            }
+        }
+    }
+
+    private func candidateButton(_ candidate: NeedleCandidate, value: Double, unit: String) -> some View {
+        let isSelected = candidate == selectedCandidate
+        let text = "\(candidate.title)：\(Self.formatted(value, unit: unit))"
+        return Button {
+            chosenCandidate = candidate
+        } label: {
+            Label(text, systemImage: isSelected ? "checkmark.circle.fill" : "circle")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(isSelected ? .orange : .secondary)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private static func formatted(_ value: Double, unit: String) -> String {
+        let number = value.formatted(.number.precision(.fractionLength(0...2)))
+        return unit.isEmpty ? number : "\(number) \(unit)"
     }
 
     @ViewBuilder private var content: some View {
@@ -113,11 +174,17 @@ private struct MethodResultView: View {
         switch outcome {
         case .value(
             let value, let unit, let confidence, let isOutOfRange, let disagreement, let caveat,
-            _):
-            let number = value.formatted(.number.precision(.fractionLength(0...2)))
-            Text(unit.isEmpty ? number : "\(number) \(unit)").font(.title.bold())
+            let alternative):
+            // The user may have picked the other end of the needle.
+            let choseB = alternative != nil && selectedCandidate == .b
+            let shown = choseB ? alternative!.value : value
+            let outOfRange = choseB ? !alternative!.isInRange : isOutOfRange
+            Text(Self.formatted(shown, unit: unit)).font(.title.bold())
+            if let chosenCandidate, alternative != nil {
+                note("使用者選擇（\(chosenCandidate.title)）")
+            }
             if unit.isEmpty { note("沒有讀到單位") }
-            if isOutOfRange { note("指針超出刻度範圍") }
+            if outOfRange { note("指針超出刻度範圍") }
             note("信心：\(confidence.title)")
             if let caveat {
                 note(caveat.guessExplanation)
