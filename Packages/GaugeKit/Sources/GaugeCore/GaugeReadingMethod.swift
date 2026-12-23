@@ -6,11 +6,31 @@ public enum MethodOutcome: Sendable, Hashable {
     ///   - disagreement: Degrees between two models that saw the needle differently.
     ///   - caveat: Why the value is only a guess, with low confidence. Without it, the reading
     ///     passed every check.
+    ///   - alternative: The value if the needle points the other way, when its tip and tail
+    ///     cannot be told apart. The confidence is then low.
     case value(
         Double, unit: String, confidence: ReadingConfidence, isOutOfRange: Bool,
-        disagreement: Double? = nil, caveat: PartialGaugeAnalysis.Reason? = nil)
+        disagreement: Double? = nil, caveat: PartialGaugeAnalysis.Reason? = nil,
+        alternative: Alternative? = nil)
     /// - Parameter numbersFound: How many different numbers were read in the photo.
     case noReading(PartialGaugeAnalysis.Reason, numbersFound: Int = 0)
+
+    /// The second candidate value of a needle whose two ends look alike.
+    public struct Alternative: Sendable, Hashable {
+        public var value: Double
+        /// The needle's direction for this value: the first candidate's plus 180°, in the
+        /// `GaugeAngle` convention.
+        public var angle: Double
+        /// Whether the direction lies between the scale's ends. It is never further outside than
+        /// `GaugeReadingPipeline.gapTolerance` of the full scale.
+        public var isInRange: Bool
+
+        public init(value: Double, angle: Double, isInRange: Bool) {
+            self.value = value
+            self.angle = angle
+            self.isInRange = isInRange
+        }
+    }
 }
 
 /// One complete way of reading a gauge, from photo to value.
@@ -74,29 +94,24 @@ public struct NeedleModelMethod: GaugeReadingMethod {
             calibration.marks = fit.marks
             calibration.gapAngle = fit.gapAngle
         }
-        guard let reading = try? calibration.reading(atAngle: needle.angle),
-              let marks = try? calibration.marksClockwiseFromGap()
-        else { return nil }
-        var value = reading.value
-        // Beyond the last number that was read, even spacing continues the scale.
-        if reading.isOutOfRange, marks.count >= 2 {
-            let (first, second) = (marks[0], marks[1])
-            let (last, before) = (marks[marks.count - 1], marks[marks.count - 2])
-            let pastEnd = GaugeAngle.normalized(needle.angle - last.angle)
-            let beforeStart = GaugeAngle.normalized(first.angle - needle.angle)
-            if pastEnd < beforeStart {
-                let perDegree = (last.value - before.value)
-                    / max(1e-6, GaugeAngle.normalized(last.angle - before.angle))
-                value = last.value + pastEnd * perDegree
-            } else {
-                let perDegree = (second.value - first.value)
-                    / max(1e-6, GaugeAngle.normalized(second.angle - first.angle))
-                value = first.value - beforeStart * perDegree
+        guard let (value, unit, _) = calibration.extrapolated(atAngle: needle.angle) else {
+            return nil
+        }
+        // A needle whose ends look alike may point the other way, unless that is into the gap.
+        var alternative: MethodOutcome.Alternative?
+        if !needle.isTipCertain {
+            let opposite = GaugeAngle.normalized(needle.angle + 180)
+            if let other = calibration.extrapolated(atAngle: opposite),
+               other.outside <= GaugeReadingPipeline.gapTolerance
+            {
+                alternative = .init(value: other.value, angle: opposite, isInRange: other.outside == 0)
             }
         }
+        let caveat = alternative == nil || partial.reason == .needleEstimated
+            ? partial.reason : .tipUncertain
         return .value(
-            value, unit: reading.unit, confidence: .low, isOutOfRange: false,
-            disagreement: needle.disagreement, caveat: partial.reason)
+            value, unit: unit, confidence: .low, isOutOfRange: false,
+            disagreement: needle.disagreement, caveat: caveat, alternative: alternative)
     }
 
     public func release() async {
@@ -118,5 +133,34 @@ extension MethodOutcome {
             self = NeedleModelMethod.guess(from: partial)
                 ?? .noReading(partial.reason, numbersFound: partial.dial.printedNumberCount ?? 0)
         }
+    }
+}
+
+extension GaugeCalibration {
+    /// The value at a direction; beyond the marks, their spacing continues the scale.
+    /// - Returns: Also how far beyond the first or last mark the direction lies, as a fraction of
+    ///   the marks' span, `0` between them. `nil` if the marks give no scale.
+    func extrapolated(atAngle angle: Double) -> (value: Double, unit: String, outside: Double)? {
+        guard let reading = try? reading(atAngle: angle),
+              let marks = try? marksClockwiseFromGap(), marks.count >= 2
+        else { return nil }
+        guard reading.isOutOfRange else { return (reading.value, reading.unit, 0) }
+        let (first, second) = (marks[0], marks[1])
+        let (last, before) = (marks[marks.count - 1], marks[marks.count - 2])
+        let span = abs(last.value - first.value)
+        let pastEnd = GaugeAngle.normalized(angle - last.angle)
+        let beforeStart = GaugeAngle.normalized(first.angle - angle)
+        let value: Double
+        if pastEnd < beforeStart {
+            let perDegree = (last.value - before.value)
+                / max(1e-6, GaugeAngle.normalized(last.angle - before.angle))
+            value = last.value + pastEnd * perDegree
+        } else {
+            let perDegree = (second.value - first.value)
+                / max(1e-6, GaugeAngle.normalized(second.angle - first.angle))
+            value = first.value - beforeStart * perDegree
+        }
+        let outside = min(abs(value - last.value), abs(value - first.value))
+        return (value, reading.unit, span > 0 ? outside / span : .infinity)
     }
 }

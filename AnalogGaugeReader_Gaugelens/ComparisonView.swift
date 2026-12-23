@@ -112,7 +112,8 @@ private struct MethodResultView: View {
     @ViewBuilder private func result(_ outcome: MethodOutcome) -> some View {
         switch outcome {
         case .value(
-            let value, let unit, let confidence, let isOutOfRange, let disagreement, let caveat):
+            let value, let unit, let confidence, let isOutOfRange, let disagreement, let caveat,
+            _):
             let number = value.formatted(.number.precision(.fractionLength(0...2)))
             Text(unit.isEmpty ? number : "\(number) \(unit)").font(.title.bold())
             if unit.isEmpty { note("沒有讀到單位") }
@@ -185,6 +186,7 @@ extension PartialGaugeAnalysis.Reason {
         case .needleNotFound: "找不到明確的指針。"
         case .needleBeyondMarks: "指針所在的位置沒有讀到足夠的刻度數字。"
         case .needleEstimated: "看不到指針尖端，無法確認讀值。"
+        case .tipUncertain: "指針頭尾不易分辨，無法確認讀值。"
         }
     }
 
@@ -195,6 +197,7 @@ extension PartialGaugeAnalysis.Reason {
         case .needleNotFound: "指針不明確，數值是依最可能的指針位置推算。"
         case .needleBeyondMarks: "指針超出讀到的刻度數字，數值是依刻度間距往外推算。"
         case .needleEstimated: "指針尖端被遮住，數值是依指針看得見的部分推估。"
+        case .tipUncertain: "指針頭尾不易分辨，數值是依較可能的一端推算，另一端的讀值也可能正確。"
         }
     }
 
@@ -214,6 +217,8 @@ extension PartialGaugeAnalysis.Reason {
             return "請拍下完整的刻度，包含最前面和最後面的數字。"
         case .needleEstimated:
             return "請對照照片確認指針尖端的位置；若可以，換個角度拍，讓尖端不被紅綠設定指針擋住。"
+        case .tipUncertain:
+            return "請對照照片確認指針尖端（細長的一端）所指的位置。"
         }
     }
 }

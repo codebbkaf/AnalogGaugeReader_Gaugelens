@@ -36,6 +36,9 @@ public struct PartialGaugeAnalysis: Codable, Sendable, Hashable {
         /// The needle's tip was not seen, for instance under a setpoint hand, and its direction
         /// was estimated from what shows of the needle (`NeedleEstimate`).
         case needleEstimated
+        /// The needle's tip and tail look alike, and both directions lie on the scale: the value
+        /// has an alternative, the other direction.
+        case tipUncertain
     }
 
     public var reason: Reason
@@ -122,13 +125,28 @@ public struct GaugeReadingPipeline: Sendable {
                radius: calibration.radius * Double(image.width),
                excluding: setpoints.hands.map(\.angle), modelAngle: needle?.angle)
         {
-            needle = NeedleDetection(angle: estimate.angle, confidence: estimate.confidence)
+            needle = NeedleDetection(
+                angle: estimate.angle, confidence: estimate.confidence,
+                isTipCertain: estimate.isTipCertain)
             isEstimated = true
         }
+        // A needle cannot point into the gap of the scale, which may settle which end is the tip.
+        if let unsure = needle, !unsure.isTipCertain {
+            needle = Self.settlingTip(of: unsure, on: Self.fitted(calibration))
+        }
         if let needle, let onEvent {
-            onEvent(Self.event(
-                for: needle, calibration, Double(image.width) / Double(image.height),
-                isEstimated: isEstimated))
+            let aspect = Double(image.width) / Double(image.height)
+            if needle.isTipCertain {
+                onEvent(Self.event(for: needle, calibration, aspect, isEstimated: isEstimated))
+            } else {
+                onEvent(Self.event(
+                    for: needle, calibration, aspect, isEstimated: isEstimated, candidate: .a))
+                let opposite = NeedleDetection(
+                    angle: GaugeAngle.normalized(needle.angle + 180),
+                    confidence: needle.confidence, pivot: needle.pivot, isTipCertain: false)
+                onEvent(Self.event(
+                    for: opposite, calibration, aspect, isEstimated: isEstimated, candidate: .b))
+            }
         }
         func partial(_ reason: PartialGaugeAnalysis.Reason) -> GaugeReadingOutcome {
             .needsCalibration(PartialGaugeAnalysis(
@@ -145,6 +163,8 @@ public struct GaugeReadingPipeline: Sendable {
 
         // An estimated needle gives only a guess, with low confidence.
         if isEstimated { return partial(.needleEstimated) }
+        // Two candidates give only a guess, whichever the models were surer of.
+        if needle?.isTipCertain == false { return partial(.tipUncertain) }
         guard let needle, needle.confidence >= ReadingThresholds.minimumNeedle else {
             return partial(.needleNotFound)
         }
@@ -181,11 +201,46 @@ public struct GaugeReadingPipeline: Sendable {
         }
     }
 
+    /// How far, as a fraction of the full scale, a direction may lie beyond the scale's ends and
+    /// still be where the needle points. Further out is the gap, where no needle rests.
+    static let gapTolerance = 0.05
+
+    /// The calibration with only the marks that agree, if enough do, for telling where the gap is.
+    private static func fitted(_ calibration: GaugeCalibration) -> GaugeCalibration? {
+        guard let fit = ScaleFit(calibration.marks) else { return nil }
+        var fitted = calibration
+        fitted.marks = fit.marks
+        fitted.gapAngle = fit.gapAngle
+        return fitted
+    }
+
+    /// A needle whose two ends look alike, made certain if only one end points at the scale:
+    /// the other, more than `gapTolerance` outside it, points into the gap. Unchanged if both
+    /// or neither point at the scale, or there is no scale to tell.
+    static func settlingTip(
+        of needle: NeedleDetection, on calibration: GaugeCalibration?
+    ) -> NeedleDetection {
+        let opposite = GaugeAngle.normalized(needle.angle + 180)
+        guard let calibration,
+              let this = calibration.extrapolated(atAngle: needle.angle),
+              let other = calibration.extrapolated(atAngle: opposite)
+        else { return needle }
+        let (thisFits, otherFits) = (this.outside <= gapTolerance, other.outside <= gapTolerance)
+        guard thisFits != otherFits else { return needle }
+        var settled = needle
+        settled.isTipCertain = true
+        if otherFits {
+            settled.angle = opposite
+            settled.tip = nil
+        }
+        return settled
+    }
+
     /// Where a finder gives no points, the pivot is the dial's centre and the tip is at 80% of
     /// its radius.
     private static func event(
         for needle: NeedleDetection, _ calibration: GaugeCalibration, _ aspect: Double,
-        isEstimated: Bool
+        isEstimated: Bool, candidate: NeedleCandidate? = nil
     ) -> RecognitionEvent {
         let pivot = needle.pivot ?? calibration.center
         let radians = needle.angle * .pi / 180
@@ -194,7 +249,7 @@ public struct GaugeReadingPipeline: Sendable {
             x: pivot.x + reach * sin(radians), y: pivot.y - reach * cos(radians) * aspect)
         return .needle(
             pivot: pivot, tip: tip, angle: needle.angle, confidence: needle.confidence,
-            isEstimated: isEstimated)
+            isEstimated: isEstimated, candidate: candidate)
     }
 }
 

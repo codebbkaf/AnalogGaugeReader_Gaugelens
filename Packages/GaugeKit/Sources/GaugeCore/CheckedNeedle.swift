@@ -56,9 +56,15 @@ public struct CheckedNeedle: NeedleFinding {
             let isTail = abs(abs(difference) - 180) < 25
             let lines = contrast([a.angle, b.angle], isTail ? 0.8...1.0 : 0.25...0.75)
             let better = lines.count == 2 && lines[1] > lines[0] ? b : a
+            // Ends that reach about as far out cannot be told apart: the needle may point
+            // either way.
+            let (low, high) = (lines.min() ?? 0, lines.max() ?? 0)
+            let isTipCertain = !isTail
+                || lines.count == 2 && high > 0 && high >= NeedleEstimate.tipRatio * low
             return NeedleDetection(
                 angle: better.angle, confidence: min(better.confidence, disputedConfidence),
-                disagreement: abs(difference), pivot: better.pivot, tip: better.tip)
+                disagreement: abs(difference), pivot: better.pivot, tip: better.tip,
+                isTipCertain: isTipCertain)
         }
         // Even a model that is unsure of itself confirms the other.
         let (weightA, weightB) = (max(a.confidence, 0.05), max(b.confidence, 0.05))

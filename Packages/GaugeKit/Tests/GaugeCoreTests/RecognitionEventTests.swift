@@ -106,7 +106,7 @@ private final class EventLog: @unchecked Sendable {
                 // 0 at 225°, lower left; 10 at 135°, lower right.
                 #expect(start.x < Self.gauge.center.x && start.y > Self.gauge.center.y)
                 #expect(end.x > Self.gauge.center.x && end.y > Self.gauge.center.y)
-            case .needle(let pivot, let tip, let angle, let confidence, let isEstimated):
+            case .needle(let pivot, let tip, let angle, let confidence, let isEstimated, _):
                 let truth = try #require(Self.gauge.needleAngle)
                 let radians = truth * .pi / 180
                 let reach = Self.gauge.needleReach * Self.gauge.radius
@@ -120,7 +120,7 @@ private final class EventLog: @unchecked Sendable {
                 #expect(confidence > 0 && !isEstimated)
             case .value(let value):
                 #expect(value == MethodOutcome(outcome))
-                guard case .value(let reading, _, _, _, _, _) = value else {
+                guard case .value(let reading, _, _, _, _, _, _) = value else {
                     Issue.record("\(value)")
                     continue
                 }
@@ -156,7 +156,7 @@ private final class EventLog: @unchecked Sendable {
             needleFinder: finder)
         _ = try await pipeline.read(image) { log.add($0) }
         let needle = try #require(log.events.compactMap { event -> (NormalizedPoint, NormalizedPoint)? in
-            if case .needle(let pivot, let tip, _, _, _) = event { return (pivot, tip) }
+            if case .needle(let pivot, let tip, _, _, _, _) = event { return (pivot, tip) }
             return nil
         }.first)
         // The dial reader's centre and radius, which come from the printed numbers.

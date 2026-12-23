@@ -114,29 +114,6 @@ import Testing
 
     // MARK: In the pipeline
 
-    /// What a perfect dial reader would report.
-    private struct TrueDial: DialReading {
-        let gauge: GaugeParameters
-
-        func readDial(in image: CGImage) async throws -> DialObservation {
-            let height = gauge.radius * Double(gauge.width) / Double(gauge.height)
-            return DialObservation(
-                bounds: NormalizedRect(
-                    minX: gauge.center.x - gauge.radius, minY: gauge.center.y - height,
-                    maxX: gauge.center.x + gauge.radius, maxY: gauge.center.y + height),
-                unit: gauge.scale.unit, minimum: gauge.scale.minimum,
-                maximum: gauge.scale.maximum,
-                labels: gauge.marks.map { mark in
-                    let radians = mark.angle * .pi / 180
-                    let distance = 0.68 * gauge.radius
-                    return ScaleLabel(value: mark.value, position: NormalizedPoint(
-                        x: gauge.center.x + distance * sin(radians),
-                        y: gauge.center.y - distance * cos(radians)
-                            * Double(gauge.width) / Double(gauge.height)))
-                })
-        }
-    }
-
     private struct Answer: NeedleFinding {
         let detection: NeedleDetection?
         func findNeedle(
@@ -176,7 +153,7 @@ import Testing
 
     private static func needles(_ events: [RecognitionEvent]) -> [(angle: Double, isEstimated: Bool)] {
         events.compactMap { event in
-            guard case .needle(_, _, let angle, _, let isEstimated) = event else { return nil }
+            guard case .needle(_, _, let angle, _, let isEstimated, _) = event else { return nil }
             return (angle, isEstimated)
         }
     }
@@ -190,7 +167,7 @@ import Testing
         let model = confidence.map { NeedleDetection(angle: gauge.needleAngle!, confidence: $0) }
         let (outcome, events) = try await Self.read(gauge, model: model)
 
-        guard case .value(let value, _, let level, _, _, let caveat) = outcome else {
+        guard case .value(let value, _, let level, _, _, let caveat, _) = outcome else {
             Issue.record("No value: \(outcome)")
             return
         }
@@ -209,7 +186,7 @@ import Testing
         gauge.setpointHands.removeFirst()
         let (outcome, events) = try await Self.read(
             gauge, model: NeedleDetection(angle: gauge.needleAngle!, confidence: 0.9))
-        guard case .value(_, _, _, _, _, let caveat) = outcome else {
+        guard case .value(_, _, _, _, _, let caveat, _) = outcome else {
             Issue.record("No value: \(outcome)")
             return
         }

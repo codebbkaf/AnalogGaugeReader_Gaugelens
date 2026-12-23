@@ -46,6 +46,8 @@ import Testing
         /// Distance to the nearest setpoint hand's value.
         var setpointError: Double?
         var isHeavyTail = false
+        /// The alternative's error, when the method gave two candidates.
+        var alternativeError: Double?
 
         var isCorrect: Bool { (error ?? 1) <= 0.03 }
         var isSetpoint: Bool { (setpointError ?? 1) <= 0.03 }
@@ -62,14 +64,19 @@ import Testing
             var result = Result(kind: scene.kind)
             let text: String
             switch outcome {
-            case .value(let value, _, let confidence, _, _, let caveat):
+            case .value(let value, _, let confidence, _, _, let caveat, let alternative):
                 result.error = abs(value - truth.value) / span
                 result.setpointError = gauge.setpointHands
                     .map { abs(value - $0.value) / span }.min()
+                result.alternativeError = alternative.map { abs($0.value - truth.value) / span }
                 text = String(
                     format: "%.3f (truth %.3f, err %.1f%%, setpoint err %.1f%%) %@%@",
                     value, truth.value, 100 * result.error!, 100 * (result.setpointError ?? 1),
                     "\(confidence)", caveat.map { " caveat \($0.rawValue)" } ?? "")
+                    + (alternative.map {
+                        String(format: " alternative %.3f (err %.1f%%)", $0.value,
+                               100 * result.alternativeError!)
+                    } ?? "")
             case .noReading(let reason, let numbers):
                 text = "no reading: \(reason.rawValue), \(numbers) numbers"
             }
@@ -85,9 +92,11 @@ import Testing
             let setpoint = subset.filter(\.isSetpoint).count
             let setpointOnly = subset.filter { $0.isSetpoint && !$0.isCorrect }.count
             let values = subset.filter { $0.error != nil }.count
+            let pairs = subset.filter { $0.alternativeError != nil }
+            let eitherRight = pairs.filter { $0.isCorrect || $0.alternativeError! <= 0.03 }.count
             return "SETPOINT SUMMARY \(name) \(label): within 3% \(correct)/\(subset.count),"
                 + " equals a setpoint ±3% \(setpoint) (of which wrong \(setpointOnly)),"
-                + " values \(values)"
+                + " values \(values), two candidates \(pairs.count) (one right \(eitherRight))"
         }
         await method.release()
         print(line("all", results))

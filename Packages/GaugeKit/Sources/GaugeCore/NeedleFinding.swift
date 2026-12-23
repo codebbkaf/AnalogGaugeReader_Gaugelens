@@ -11,16 +11,20 @@ public struct NeedleDetection: Codable, Sendable, Hashable {
     /// Where the model saw the pivot and the tip, in normalized image coordinates, if it says.
     public var pivot: NormalizedPoint?
     public var tip: NormalizedPoint?
+    /// `false` when the two ends of the needle could not be told apart: it may point the
+    /// opposite way, `angle + 180°`.
+    public var isTipCertain: Bool
 
     public init(
         angle: Double, confidence: Double, disagreement: Double? = nil,
-        pivot: NormalizedPoint? = nil, tip: NormalizedPoint? = nil
+        pivot: NormalizedPoint? = nil, tip: NormalizedPoint? = nil, isTipCertain: Bool = true
     ) {
         self.angle = angle
         self.confidence = confidence
         self.disagreement = disagreement
         self.pivot = pivot
         self.tip = tip
+        self.isTipCertain = isTipCertain
     }
 }
 

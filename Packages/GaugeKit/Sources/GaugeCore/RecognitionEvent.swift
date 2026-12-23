@@ -27,6 +27,14 @@ public struct TracedHand: Sendable, Hashable {
     }
 }
 
+/// One of the two directions of a needle whose tip and tail cannot be told apart.
+public enum NeedleCandidate: String, Sendable, Hashable {
+    /// The more likely direction, whose value is the method's value.
+    case a
+    /// The opposite direction, the method's `MethodOutcome.Alternative`.
+    case b
+}
+
 /// What one stage of reading a gauge found, so that it can be drawn over the photo while the
 /// reading goes on. Every position is in normalized image coordinates of the upright image.
 public enum RecognitionEvent: Sendable, Hashable {
@@ -50,9 +58,11 @@ public enum RecognitionEvent: Sendable, Hashable {
     ///   - confidence: `0...1`.
     ///   - isEstimated: Whether the direction was worked out from the visible part of the needle
     ///     rather than seen whole.
+    ///   - candidate: When the needle's two ends cannot be told apart, which of the two
+    ///     directions this is; both are reported. `nil` for the one needle of a clear reading.
     case needle(
         pivot: NormalizedPoint, tip: NormalizedPoint, angle: Double, confidence: Double,
-        isEstimated: Bool)
+        isEstimated: Bool, candidate: NeedleCandidate? = nil)
     case value(MethodOutcome)
 }
 

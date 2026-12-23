@@ -200,7 +200,7 @@ private struct LocatingNeedle: NeedleFinding {
     @Test func anUnclearNeedleStillGivesAValue() throws {
         let outcome = NeedleModelMethod.guess(from: Self.partial(
             .needleNotFound, needle: NeedleDetection(angle: 265.5, confidence: 0.02)))
-        guard case .value(let value, let unit, let confidence, _, _, let caveat)? = outcome else {
+        guard case .value(let value, let unit, let confidence, _, _, let caveat, _)? = outcome else {
             Issue.record("\(String(describing: outcome))")
             return
         }
@@ -211,7 +211,7 @@ private struct LocatingNeedle: NeedleFinding {
     @Test func aNeedleBeyondTheNumbersIsExtrapolated() throws {
         let outcome = NeedleModelMethod.guess(from: Self.partial(
             .needleBeyondMarks, needle: NeedleDetection(angle: 0, confidence: 0.9)))
-        guard case .value(let value, _, _, let isOutOfRange, _, _)? = outcome else {
+        guard case .value(let value, _, _, let isOutOfRange, _, _, _)? = outcome else {
             Issue.record("\(String(describing: outcome))")
             return
         }

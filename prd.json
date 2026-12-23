@@ -135,8 +135,8 @@
         "Tests pass"
       ],
       "priority": 8,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "NeedleDetection.isTipCertain (estimate's isTipCertain; CheckedNeedle: 180±25° and outer contrasts < 1.5x). Pipeline settles the tip by the gap (other end > 5% outside -> one value, swapped if needed), else partial(.tipUncertain) and needle events candidate .a/.b. TipCandidatesTests: heavyTail pairs one-right 6/6, clear standard one value 147/152. Release reports: two candidates gaugelens 5, mv2npp 4, checked 5, all with one right; within 3% unchanged (63/58/62)."
     },
     {
       "id": "US-009",

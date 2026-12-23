@@ -188,7 +188,7 @@ struct TraceSummary {
             case .center(let point, _): center = point
             case .scaleEnds(let start, let end): scaleEnds = (start, end)
             case .setpointHands(let hands): self.hands = hands
-            case .needle(let pivot, let tip, _, _, let isEstimated):
+            case .needle(let pivot, let tip, _, _, let isEstimated, _):
                 needles.append(Needle(pivot: pivot, tip: tip, isEstimated: isEstimated))
             case .value: break
             }
