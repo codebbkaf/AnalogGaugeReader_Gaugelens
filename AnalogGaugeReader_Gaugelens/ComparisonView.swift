@@ -10,25 +10,19 @@ struct ComparisonView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        // Side by side on a phone in landscape, to leave room for the results.
-        let isCompact = verticalSizeClass == .compact
-        let layout = isCompact
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
-            : AnyLayout(VStackLayout(spacing: 16))
+        // Two columns on a phone in landscape, to leave room for the results.
+        let columns = verticalSizeClass == .compact
+            ? [GridItem(.flexible(), alignment: .top), GridItem(.flexible(), alignment: .top)]
+            : [GridItem(.flexible(), alignment: .top)]
         ScrollView {
-            layout {
-                Image(photo.image, scale: 1, label: Text("所選的儀表照片"))
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 240)
-                VStack(spacing: 12) {
-                    ForEach(methods) { method in
-                        MethodResultView(method: method, state: model.states[method.id] ?? .waiting)
-                    }
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(methods) { method in
+                    MethodResultView(
+                        method: method, state: model.states[method.id] ?? .waiting,
+                        image: photo.image, trace: model.traces[method.id] ?? [])
                 }
-                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: isCompact ? 800 : 480)
+            .frame(maxWidth: verticalSizeClass == .compact ? 800 : 480)
             .padding()
             .frame(maxWidth: .infinity)
         }
@@ -68,16 +62,34 @@ struct ComparisonView: View {
 private struct MethodResultView: View {
     let method: ReadingMethod
     let state: MethodComparisonModel.State
+    let image: CGImage
+    /// What the method has found so far; drawn as soon as it arrives.
+    let trace: [RecognitionEvent]
+    @State private var isPhotoEnlarged = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(method.name).font(.headline)
-            content
+        VStack(alignment: .leading, spacing: 10) {
+            Button { isPhotoEnlarged = true } label: {
+                TracedPhoto(image: image, events: trace)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(.rect(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(method.name) 的辨識過程標示")
+            .accessibilityHint("全螢幕檢視，可用兩指縮放")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(method.name).font(.headline)
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            TraceLegend()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
+        .fullScreenCover(isPresented: $isPhotoEnlarged) {
+            TracedPhotoViewer(title: method.name, image: image, events: trace)
+        }
     }
 
     @ViewBuilder private var content: some View {

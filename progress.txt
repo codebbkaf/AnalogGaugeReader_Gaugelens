@@ -77,3 +77,17 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - To move events from any thread onto the main actor in order, use `AsyncStream.makeStream` + one main-actor consumer task, not a `Task { @MainActor in }` per event (no ordering guarantee).
   - The fake methods in MethodComparisonModelTests take `events` (sent before the journal gate) and `lateEvents` (after it) for trace tests.
 ---
+
+## 2026-12-24 - US-005 (passes: false — blocked on US-006 for one criterion)
+- `AnalogGaugeReader_Gaugelens/TraceOverlay.swift` (new): `TracedPhoto` (aspect-fit image + overlay), `TraceOverlay` (Canvas), `TraceGeometry` (normalized -> view coordinates inside the aspect-fit frame), `TraceSummary` (latest numbers/dialArea/center/scaleEnds/hands; every `.needle`, ready for US-008's two candidates), `TraceLegend`, `TracedPhotoViewer` (full screen, pinch zoom 1–8x, pan when zoomed, double tap resets, legend at the bottom).
+- `ComparisonView`: the top photo is gone; each card shows `TracedPhoto` at full card width (a Button that opens the viewer), then the text (still `.accessibilityElement(children: .combine)`), then the legend. One column, or two columns (`LazyVGrid`) in compact height. `MethodResultView` gets `image` and `trace: model.traces[method.id]`, so marks appear as events arrive.
+- Styles: used numbers blue box + value tag; unused grey dashed; dial white thin box; crop white dashed; centre yellow dot; scale ends purple dots tagged 起/終; setpoint hands red/green dashed from the centre; needle orange line pivot->tip + tip dot, dashed + 「推估」 when isEstimated. Each stroke has a dark under-stroke so it shows on light dials.
+- Verified (Typecheck `** BUILD SUCCEEDED **`; simulator UI test `** TEST SUCCEEDED **` with setpoint-05.png, all 3 methods): screenshots show the centre, number boxes, dial box, 起/終 and the needle line correctly placed on a 480x640 photo (aspect-fit OK); mv2npp's wrong needle (toward 80) is visibly wrong, which is the point. Full-screen viewer and pinch zoom worked. Landscape gives two columns.
+- NOT verified: the setpoint dashed lines. No code emits `.setpointHands` yet (US-006 does that), so they cannot appear. US-005 stays `passes: false`; after US-006, rerun the screenshot and flip it.
+- No GaugeKit changes, so package tests were not rerun.
+- **Learnings for future iterations:**
+  - Simulator check recipe that worked: /tmp/us005-ui (xcodegen project.yml with Host app + bundle.ui-testing target, CODE_SIGNING_ALLOWED NO); photo picker cell is `app.images.matching(identifier: "PXGGridLayout-Info").firstMatch`; the card photo button is `app.buttons["<method name> 的辨識過程標示"]`. The whole 3-method run takes ~40 s in Release.
+  - Synthetic PNGs added with `simctl addmedia` keep their size (setpoint-05 is 480x640, not square).
+  - Xcode (when open) may rewrite project.pbxproj (objectVersion 77 -> 110); revert that, it is not part of a story.
+  - The app target uses a synchronized folder group: new .swift files in AnalogGaugeReader_Gaugelens/ need no pbxproj edit.
+---

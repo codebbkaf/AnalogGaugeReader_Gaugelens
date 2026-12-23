@@ -85,7 +85,7 @@
       ],
       "priority": 5,
       "passes": false,
-      "notes": ""
+      "notes": "UI done and verified EXCEPT the red/green setpoint dashed lines: nothing emits RecognitionEvent.setpointHands until US-006, so the simulator screenshot (setpoint-05.png, 3 methods) shows centre, number boxes (blue used / grey dashed unused), dial box, scale ends 起/終 and the orange needle line, but no setpoint dashes. The drawing code for setpointHands exists (TraceOverlay.swift, dashed red/green from the centre to 0.9 x dial half-size) but was never observed. TO FINISH: after US-006 emits .setpointHands, rerun the simulator check on a setpoint-hands image; if the dashes show, set passes true (no other work left). Also verified: full-screen viewer + pinch zoom, legend, aspect-fit alignment on a 480x640 photo, two columns in landscape."
     },
     {
       "id": "US-006",
