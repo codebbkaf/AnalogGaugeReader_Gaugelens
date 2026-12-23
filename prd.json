@@ -35,8 +35,8 @@
         "Tests pass"
       ],
       "priority": 2,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "TestImages/setpoint-hands/: setpoint-00..69.png + answers.csv (file,value,unit,needleAngle,kind,needleStyle). Baseline (Release): within 3% gaugelens 56/70, mv2npp 23/70, checked 53/70; equals a setpoint ±3% 42/12/39, of which wrong (setpoint taken for needle) 9/1/8. besideNeedle/coveringTip hands are inherently within 3% of the truth, so US-006 should judge by the 'wrong' count. Tests: SetpointExportTests (GaugeFixturesTests), SetpointReportTests gaugelens()/mv2npp()/checked() (GaugeCoreTests)."
     },
     {
       "id": "US-003",

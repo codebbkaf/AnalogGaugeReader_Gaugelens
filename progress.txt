@@ -16,6 +16,8 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - Simulator screenshots: make a throwaway xcodegen project in /tmp (empty host app + UI test target), drive `XCUIApplication(bundleIdentifier: "com.hyerdesign.seven.dash.AnalogGaugeReader-Gaugelens")`, save `XCUIScreen.main.screenshot()` PNGs. `xcrun simctl create "tmp" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-0`, `simctl addmedia` a PNG with a plain ASCII path, install the Release-iphonesimulator app from /tmp/glr-app, delete the simulator afterwards.
 - Synthetic setpoint images: `GaugeTestSet.setpointHandScenes` (kind + parameters); `GaugeParameters.angle(ofValue:)` gives a setpoint hand's direction, `needleReach` the tip distance (0.8 standard, 0.9 heavyTail). New drawing in `GaugeRenderer` must run only when its parameter is set, or `SetpointHandTests.existingImagesAreUnchanged` (pixel hashes) fails.
 - Pixel tests on rendered images: compare two renderings (with/without a feature) instead of hard-coding colours; judge colour only on pixels whose change is > 150, antialiased edges are not saturated.
+- Env vars for tests: `TEST_RUNNER_X=...` on the xcodebuild command line reaches the tests as `X` (prefix stripped). Opt-in tests use `@Test(.enabled(if: ProcessInfo.processInfo.environment["X"] != nil, "..."))`.
+- Setpoint measurement: `TEST_RUNNER_GAUGE_SETPOINT_REPORT=1 xcodebuild test ... -configuration Release ENABLE_TESTABILITY=YES -derivedDataPath /tmp/glr -only-testing:'GaugeCoreTests/SetpointReportTests/<gaugelens|mv2npp|checked>()'` (~1 min each); grep `SETPOINT` in the log. Export: `TEST_RUNNER_GAUGE_SETPOINT_OUTPUT=<dir> ... -only-testing:'GaugeFixturesTests/SetpointExportTests'` (Debug is fine, ~12 s).
 - The user's reference photos are in the ORIGINAL project's untracked `reference/` folder (web images, do not copy them into this repo).
 ---
 
@@ -30,4 +32,22 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - Hand pixels at a fixed angular tolerance fail for arrow heads near the hub; bound the perpendicular offset instead.
   - Swift `Double.random(in:)` needs a ClosedRange<Double> in a helper taking ClosedRange; `0..<360` literals infer Int.
   - Debug-config fixture tests over 70 images take ~14 s; the whole GaugeKit suite ~45 s.
+---
+
+## 2026-12-23 - US-002
+- `SetpointExportTests` (GaugeFixturesTests): with `TEST_RUNNER_GAUGE_SETPOINT_OUTPUT=<dir>` writes `setpoint-NN.png` and `answers.csv` (file,value,unit,needleAngle,kind,needleStyle). Generated set committed in `TestImages/setpoint-hands/` (70 PNG, ~40 MB).
+- `SetpointReportTests` (GaugeCoreTests): with `TEST_RUNNER_GAUGE_SETPOINT_REPORT=1`, one test per method (`gaugelens()`, `mv2npp()`, `checked()`), each through `NeedleModelMethod` (so via `IgnoringLimitMarks`). Prints `SETPOINT <method> NN <kind> <style>: value/truth/err/setpoint err` or the failure reason, then `SETPOINT SUMMARY` lines for all, heavyTail and each kind. Both tests skip without the variables.
+- Files: Packages/GaugeKit/Tests/GaugeFixturesTests/SetpointExportTests.swift, Packages/GaugeKit/Tests/GaugeCoreTests/SetpointReportTests.swift, TestImages/setpoint-hands/*
+- Verified: export run `** TEST SUCCEEDED **` (71 files); all three report runs `** TEST SUCCEEDED **` in Release (gaugelens ~1 min, mv2npp 45 s, checked 50 s); normal suite `** TEST SUCCEEDED **` with the 4 new tests skipped; app iOS Simulator build succeeded. No e5rt timeouts.
+- **BASELINE (before improvement), GaugeTestSet.setpointHands, 70 images, error <= 3% of full scale:**
+  | method | within 3% | equals a setpoint ±3% | of which wrong (setpoint taken for needle) | values | heavyTail within 3% |
+  | gaugelens | 56/70 | 42 | 9 | 65 | 12/18 |
+  | mv2npp | 23/70 | 12 | 1 | 64 | 6/18 |
+  | checked | 53/70 | 39 | 8 | 64 | 10/18 |
+  Per kind, within 3% (gaugelens / mv2npp / checked): farFromNeedle 13/4/11, besideNeedle 10/3/9, coveringTip 12/6/12, withStickers 10/5/10, mixed 11/5/11 (each of 14).
+  Wrong-on-setpoint images, gaugelens: 03 08 13 17 33 39 52 56 64; checked: same minus 13. dialNotFound: 31 36 40 59 66 (gaugelens), 28 31 36 45 59 66 (checked).
+- **Learnings for future iterations:**
+  - In besideNeedle and coveringTip images a setpoint hand is within 3% of the true value by construction, so "equals a setpoint ±3%" counts correct readings too; the meaningful count for US-006 is "equals a setpoint AND wrong" (9 / 1 / 8). US-006's "half or fewer" target should use that.
+  - mv2npp alone is weak on this set (23/70) mostly from imprecise angles, not setpoints; checked follows gaugelens closely.
+  - Several wrong-on-setpoint images are withStickers (hands far from the needle), i.e. the model picked a coloured hand over a clearly visible black needle.
 ---
