@@ -173,3 +173,13 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - To switch the test photo, `simctl erase` the "tmp" simulator, boot, addmedia, reinstall the app (the picker's firstMatch is otherwise ambiguous).
   - Buttons inside a `.accessibilityElement(children: .combine)` container are merged away; keep interactive controls outside it.
 ---
+
+## 2026-12-24 - US-010
+- `ComparisonView` (MethodResultView.result): the big value gets 「（推估）」 when `caveat == .needleEstimated` (the shown value, A or the user's B). `PartialGaugeAnalysis.Reason.needleEstimated` texts: guessExplanation 「指針尖端被遮住，依圓心與指針看得見的部分推估」, advice (orange camera label) 「若可以，請從其他角度拍，讓指針尖端露出來」.
+- Overlay: no change. `TraceOverlay` already draws an estimated needle (no candidates) as an orange dashed line with a 「推估」 tip tag (US-005). For estimated A/B pairs US-009's rule stays (selected solid, the other dashed, tags 「A 推估」/「B 推估」).
+- Files: AnalogGaugeReader_Gaugelens/ComparisonView.swift
+- Verified: Typecheck (Debug) and Release iOS Simulator builds `** BUILD SUCCEEDED **`. Simulator UI test `** TEST SUCCEEDED **` with TestImages/setpoint-hands/setpoint-02.png (coveringTip, standard needle, truth 17.82 °C): all three cards show 18.04 °C（推估）, 信心：低, the explanation and the orange advice; the photo shows the orange dashed needle tagged 推估 under the green setpoint hand's dashes. No GaugeKit changes, so package tests were not rerun.
+- **Learnings for future iterations:**
+  - setpoint-02 is a good single-estimate (no candidates) image for UI checks; 04 is the A/B pair one.
+  - The UI test prints `app.staticTexts` labels; the combined accessibility element of a card gives all its texts in one line, handy to check wording without reading screenshots.
+---

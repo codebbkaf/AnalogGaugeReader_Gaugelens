@@ -165,8 +165,8 @@
         "模擬器驗證（取代 dev-browser）：用一張指針尖端被蓋住的測試圖，截圖可見「（推估）」與虛線指針"
       ],
       "priority": 10,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "ComparisonView: big value gets 「（推估）」 when caveat == .needleEstimated (also when the user picks candidate B); guessExplanation/advice for .needleEstimated now use the PRD wording (advice is the orange camera label). Overlay unchanged: an estimated needle without candidates was already orange dashed + 「推估」 tag (US-005); with A/B candidates US-009's rule (selected solid) still applies. Simulator: setpoint-02.png (coveringTip, standard, truth 17.82 °C) gave 18.04 °C（推估） in all three cards with the explanation, the orange advice and the dashed orange needle."
     },
     {
       "id": "US-011",

@@ -179,7 +179,9 @@ private struct MethodResultView: View {
             let choseB = alternative != nil && selectedCandidate == .b
             let shown = choseB ? alternative!.value : value
             let outOfRange = choseB ? !alternative!.isInRange : isOutOfRange
-            Text(Self.formatted(shown, unit: unit)).font(.title.bold())
+            // An estimated needle is never a measured reading; say so next to the number.
+            let estimated = caveat == .needleEstimated ? "（推估）" : ""
+            Text(Self.formatted(shown, unit: unit) + estimated).font(.title.bold())
             if let chosenCandidate, alternative != nil {
                 note("使用者選擇（\(chosenCandidate.title)）")
             }
@@ -263,7 +265,7 @@ extension PartialGaugeAnalysis.Reason {
         case .dialNotFound, .tooFewMarks: "能確認的刻度數字太少，數值僅供參考。"
         case .needleNotFound: "指針不明確，數值是依最可能的指針位置推算。"
         case .needleBeyondMarks: "指針超出讀到的刻度數字，數值是依刻度間距往外推算。"
-        case .needleEstimated: "指針尖端被遮住，數值是依指針看得見的部分推估。"
+        case .needleEstimated: "指針尖端被遮住，依圓心與指針看得見的部分推估"
         case .tipUncertain: "指針頭尾不易分辨，數值是依較可能的一端推算，另一端的讀值也可能正確。"
         }
     }
@@ -283,7 +285,7 @@ extension PartialGaugeAnalysis.Reason {
         case .needleBeyondMarks:
             return "請拍下完整的刻度，包含最前面和最後面的數字。"
         case .needleEstimated:
-            return "請對照照片確認指針尖端的位置；若可以，換個角度拍，讓尖端不被紅綠設定指針擋住。"
+            return "若可以，請從其他角度拍，讓指針尖端露出來"
         case .tipUncertain:
             return "請對照照片確認指針尖端（細長的一端）所指的位置。"
         }
