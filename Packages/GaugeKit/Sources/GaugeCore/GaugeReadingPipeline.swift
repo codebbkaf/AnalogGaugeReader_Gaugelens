@@ -98,7 +98,15 @@ public struct GaugeReadingPipeline: Sendable {
         else {
             return .needsCalibration(PartialGaugeAnalysis(reason: .dialNotFound, dial: dial))
         }
-        let needle = try await findNeedle(in: image, calibration)
+        // Red and green setpoint hands start at the centre like the needle: paint them out first.
+        // Their directions are where the needle is hidden, if it is.
+        let setpoints = SetpointHands.excluded(
+            from: image, center: calibration.center, radius: calibration.radius)
+        if !setpoints.hands.isEmpty {
+            onEvent?(.setpointHands(
+                setpoints.hands.map { TracedHand(color: $0.color, angle: $0.angle) }))
+        }
+        let needle = try await findNeedle(in: setpoints.image, calibration)
         if let needle, let onEvent {
             onEvent(Self.event(
                 for: needle, calibration, Double(image.width) / Double(image.height)))

@@ -21,6 +21,8 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - The user's reference photos are in the ORIGINAL project's untracked `reference/` folder (web images, do not copy them into this repo).
 - Trace events: `RecognitionEvent` (GaugeCore/RecognitionEvent.swift), handler type `RecognitionEventHandler?`. Dial stages are emitted by `PrintedScaleReader.readDial(in:onEvent:)`, needle and value by `GaugeReadingPipeline.read(_:onEvent:)`; new stages (setpoint hands, estimates) should emit in pipeline order before `.needle`. `MethodOutcome(GaugeReadingOutcome)` is the one conversion to a method's outcome.
 - UI traces: `MethodComparisonModel.traces[methodID]` holds a method's events in order (main actor, live while reading); emptied on `start`. Conform new methods via `read(_:onEvent:)`.
+- Setpoint hands: `GaugeReadingPipeline` runs `SetpointHands.excluded(from:center:radius:)` (normalized centre, radius fraction of width) before the needle finder and keeps `setpoints.hands` (angles for estimates). Coloured-mark painting lives in `DialColours` (LimitMarks.swift): `painted(_:spread:tint:)`; LimitMarks uses the defaults, setpoint removal a looser tint and spread 2, because faint residues of a thin hand still read as a needle to gaugelens.
+- Debugging a pipeline image: temporarily dump `CGImageDestination` PNGs from the pipeline behind a `TEST_RUNNER_` env var, then Read them; remove before committing.
 ---
 
 ## 2026-12-23 - US-001
@@ -90,4 +92,27 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
   - Synthetic PNGs added with `simctl addmedia` keep their size (setpoint-05 is 480x640, not square).
   - Xcode (when open) may rewrite project.pbxproj (objectVersion 77 -> 110); revert that, it is not part of a story.
   - The app target uses a synchronized folder group: new .swift files in AnalogGaugeReader_Gaugelens/ need no pbxproj edit.
+---
+
+## 2026-12-24 - US-006
+- Picked US-006 although US-005 is first with passes false: US-005's only open criterion (setpoint dashes in the screenshot) needs the `.setpointHands` event that this story emits. US-005 stays false; next iteration only has to rerun its screenshot.
+- `SetpointHands` (new, GaugeCore): `find(in:center:radius:)` (pixels) scans 720 directions x 0.06–1.0 radii on a copy at most 1024 px long, colour test averaged over 3x3 pixels and looser than LimitMarks, ±0.016 R across each ray; a line must be coloured in most samples up to 0.12 R (stickers keep further away) and reach ≥ 0.28 R with ≤ 3-sample gaps; per-colour runs of directions → one hand pointing where it reaches farthest; same-colour lines within 12° merged. `setpoints(among:in:center:radius:)`: red and green together, or one colour if `NeedleLine.contrast` ≥ 0.25 somewhere after painting the line out (a lone red needle is kept). `removed(_:from:center:radius:)` paints cells near a hand (±0.1 R, −0.1…length+0.06) or the hub (≤ 0.1 R) that hold any loosely coloured pixel. `excluded(from:center:radius:)` (normalized) does all three for the pipeline.
+- `LimitMarks.removed` refactored onto `DialColours` (same behaviour; LimitMarksTests unchanged and passing).
+- `GaugeReadingPipeline`: setpoint removal before `findNeedle`; `.setpointHands([TracedHand])` emitted only when hands were found, after the dial events and before `.needle`.
+- Tests (`Tests/GaugeCoreTests/SetpointHandsTests.swift`): red+green hands found within 3°, length within 0.1, painted out (no red/green along them), black needle kept; a lone red needle is not a setpoint hand and the image is returned untouched; one red hand + a black needle is; plain dial finds nothing; pipeline event order (dial events, setpointHands, needle, value) and the needle finder's image has no hands left; on the whole set with the true centre ≥ 90% of hands within 3° (got 131/135), ≤ 3 extra lines (2), ≥ 90% judged (70/70).
+- Files: Packages/GaugeKit/Sources/GaugeCore/{SetpointHands (new), LimitMarks, GaugeReadingPipeline}.swift, Packages/GaugeKit/Tests/GaugeCoreTests/SetpointHandsTests.swift
+- Verified: GaugeKit suite `** TEST SUCCEEDED **` (22 + 96 tests); app iOS Simulator build `** BUILD SUCCEEDED **`; the three SetpointReportTests in Release `** TEST SUCCEEDED **`, no e5rt timeouts.
+- **AFTER US-006, GaugeTestSet.setpointHands (70), error ≤ 3% of full scale (baseline in brackets):**
+  | method | within 3% | equals a setpoint ±3% | of which wrong | values |
+  | gaugelens | 59 (56) | 32 (42) | 0 (9) | 65 |
+  | mv2npp | 58 (23) | 35 (12) | 1 (1) | 64 |
+  | checked | 60 (53) | 33 (39) | 0 (8) | 64 |
+  Judged by "wrong" (the US-002 learning): 18 → 1 in total. mv2npp's one (44, mixed heavyTail) is a red hand hiding the thin white tip; with it painted out mv2npp follows the heavy tail, 1.8% from the green hand's value — a hidden-tip case for US-007, not a hand taken for the needle.
+  New needleNotFound / low guesses where a wide hand lies over the needle (gaugelens 12 17 27 41 44, 24): before, the model read the hand and was right by accident. US-007's estimate has to recover them.
+- Speed (Release, 3072x4096): `excluded` 0.07–0.09 s with two hands, 0.17 s with one (extra paint + contrast for the judgement), 5 ms on a 512 px dial without colour.
+- **Learnings for future iterations:**
+  - LimitMarks-strength painting leaves a faint dotted pink/green trail along a thin hand, and gaugelens still follows it (9 wrong → 9). Painting every faintly tinted pixel (r−max(g,b) > 8, g−max(r,b) > 6) within two cells of a marked cell fixed it (→ 0). Noise pixels get painted too; harmless.
+  - Cells must be marked by any loosely coloured pixel, not by the 1/4-of-cell majority LimitMarks uses: a thin blurred hand never fills a quarter of a cell.
+  - Removing the hands sends needle finders to whatever remains; where a hand covered the tip, that is the tail (heavy-tail gauges) or nothing. US-007 should take its excluded angles from `setpoints.hands` in `GaugeReadingPipeline.outcome(of:onEvent:)`.
+  - Swift Testing `-only-testing` needs the trailing `()` on a test function name, or nothing runs and the run still says TEST SUCCEEDED.
 ---

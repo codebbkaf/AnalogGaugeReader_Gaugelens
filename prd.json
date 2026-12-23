@@ -85,7 +85,7 @@
       ],
       "priority": 5,
       "passes": false,
-      "notes": "UI done and verified EXCEPT the red/green setpoint dashed lines: nothing emits RecognitionEvent.setpointHands until US-006, so the simulator screenshot (setpoint-05.png, 3 methods) shows centre, number boxes (blue used / grey dashed unused), dial box, scale ends 起/終 and the orange needle line, but no setpoint dashes. The drawing code for setpointHands exists (TraceOverlay.swift, dashed red/green from the centre to 0.9 x dial half-size) but was never observed. TO FINISH: after US-006 emits .setpointHands, rerun the simulator check on a setpoint-hands image; if the dashes show, set passes true (no other work left). Also verified: full-screen viewer + pinch zoom, legend, aspect-fit alignment on a 480x640 photo, two columns in landscape."
+      "notes": "UI done and verified EXCEPT the red/green setpoint dashed lines: nothing emits RecognitionEvent.setpointHands until US-006, so the simulator screenshot (setpoint-05.png, 3 methods) shows centre, number boxes (blue used / grey dashed unused), dial box, scale ends 起/終 and the orange needle line, but no setpoint dashes. The drawing code for setpointHands exists (TraceOverlay.swift, dashed red/green from the centre to 0.9 x dial half-size) but was never observed. TO FINISH: after US-006 emits .setpointHands, rerun the simulator check on a setpoint-hands image; if the dashes show, set passes true (no other work left). Also verified: full-screen viewer + pinch zoom, legend, aspect-fit alignment on a 480x640 photo, two columns in landscape. UPDATE after US-006: the pipeline now emits .setpointHands (after scaleEnds, before needle) whenever red+green hands are found, so only the simulator screenshot is left."
     },
     {
       "id": "US-006",
@@ -101,8 +101,8 @@
         "Tests pass"
       ],
       "priority": 6,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "SetpointHands (GaugeCore/SetpointHands.swift): find(in:center:radius:) scans 720 directions x 0.06-1.0 radii on a <=1024 px copy (3x3-averaged loose red/green test, +-0.016 R across the ray), a line must pass within 0.12 R of the centre and reach >= 0.28 R; same-colour lines within 12 deg merged. setpoints(among:...) = red+green together, or one colour when NeedleLine.contrast >= 0.25 elsewhere after painting the line out. removed(...) paints via DialColours (shared with LimitMarks) with a looser tint and 2-cell spread. GaugeReadingPipeline calls SetpointHands.excluded before findNeedle, emits .setpointHands (only when found) after the dial events and before .needle, and keeps setpoints.hands for US-007. Result (Release, 70 images): within 3% gaugelens 56->59, mv2npp 23->58, checked 53->60; 'equals a setpoint AND wrong' 9/1/8 -> 0/1/0 (total 18->1). The literal 'equals a setpoint +-3%' raw count (42/12/39 -> 32/35/33) cannot halve because besideNeedle/coveringTip hands are within 3% of the true value by construction (see US-002 notes). mv2npp's one left (44, mixed heavyTail) is a red hand hiding the thin white tip: after painting, mv2npp reads toward the heavy tail, which falls 1.8% from the green hand's value - a US-007 hidden-tip case. New needleNotFound where a wide hand lies over the needle (gaugelens 12 17 27 41 44, 24 low): previously right only by reading the hand; US-007 must estimate these. Find on the set with true centre: 131/135 hands within 3 deg, 2 extra lines, 70/70 judged as setpoints. 3072x4096: 0.07-0.09 s with two hands, 0.17 s with one (Release)."
     },
     {
       "id": "US-007",
