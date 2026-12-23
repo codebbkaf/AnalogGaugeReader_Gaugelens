@@ -184,6 +184,7 @@ extension PartialGaugeAnalysis.Reason {
         case .tooFewMarks: "能確認的刻度數字太少，無法換算讀值。"
         case .needleNotFound: "找不到明確的指針。"
         case .needleBeyondMarks: "指針所在的位置沒有讀到足夠的刻度數字。"
+        case .needleEstimated: "看不到指針尖端，無法確認讀值。"
         }
     }
 
@@ -193,6 +194,7 @@ extension PartialGaugeAnalysis.Reason {
         case .dialNotFound, .tooFewMarks: "能確認的刻度數字太少，數值僅供參考。"
         case .needleNotFound: "指針不明確，數值是依最可能的指針位置推算。"
         case .needleBeyondMarks: "指針超出讀到的刻度數字，數值是依刻度間距往外推算。"
+        case .needleEstimated: "指針尖端被遮住，數值是依指針看得見的部分推估。"
         }
     }
 
@@ -210,6 +212,8 @@ extension PartialGaugeAnalysis.Reason {
             return "請避免擋住指針尖端和中心軸，或換個角度再拍一張。"
         case .needleBeyondMarks:
             return "請拍下完整的刻度，包含最前面和最後面的數字。"
+        case .needleEstimated:
+            return "請對照照片確認指針尖端的位置；若可以，換個角度拍，讓尖端不被紅綠設定指針擋住。"
         }
     }
 }

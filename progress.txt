@@ -23,6 +23,8 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - UI traces: `MethodComparisonModel.traces[methodID]` holds a method's events in order (main actor, live while reading); emptied on `start`. Conform new methods via `read(_:onEvent:)`.
 - Setpoint hands: `GaugeReadingPipeline` runs `SetpointHands.excluded(from:center:radius:)` (normalized centre, radius fraction of width) before the needle finder and keeps `setpoints.hands` (angles for estimates). Coloured-mark painting lives in `DialColours` (LimitMarks.swift): `painted(_:spread:tint:)`; LimitMarks uses the defaults, setpoint removal a looser tint and spread 2, because faint residues of a thin hand still read as a needle to gaugelens.
 - Debugging a pipeline image: temporarily dump `CGImageDestination` PNGs from the pipeline behind a `TEST_RUNNER_` env var, then Read them; remove before committing.
+- Needle estimate: `NeedleEstimate.angle(in:center:radius:excluding:modelAngle:)` (pixels). `NeedleLine.Grey` makes the ≤512 px grey copy once; `NeedleLine.contrast(in: grey, ..., against: .dial)` compares with the dial's median brightness (broad tails stand out), `.beside` is the old ±12° behaviour. Judge a radial line by short pieces that must continue from the hub: printed numbers (0.54–0.81 R), ticks (0.81–0.95 R) and the unit label below the hub otherwise look like a needle.
+- Pipeline estimate only runs when setpoint hands were found (`GaugeReadingPipeline.needsEstimate`); it returns `partial(.needleEstimated)` so `NeedleModelMethod.guess` makes the low-confidence value. A new `PartialGaugeAnalysis.Reason` needs strings in ComparisonView's three switches.
 ---
 
 ## 2026-12-23 - US-001
@@ -124,4 +126,19 @@ Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推�
 - **Learnings for future iterations:**
   - /tmp/us005-ui (xcodegen Drive project + T.swift) can be reused for the US-009/US-010 screenshot checks: change the test, copy the image to /tmp/us005-ui/gauge.png, create/boot the simulator, addmedia, install /tmp/glr-app/Build/Products/Release-iphonesimulator/AnalogGaugeReader_Gaugelens.app (build with `-configuration Release`), then `xcodebuild test -project Drive.xcodeproj -scheme Drive -destination "id=<udid>" -derivedDataPath /tmp/us005-ui/dd` (~1 min).
   - Claude Code's sandbox rejects `cd X && rm -rf rel/*`; use absolute paths in rm.
+---
+
+## 2026-12-24 - US-007
+- `NeedleEstimate` (new, GaugeCore): one grey copy ≤512 px; for each whole degree `NeedleLine.contrast(..., against: .dial)` in 3 pieces of 0.1–0.4 R and 4 pieces of 0.4–0.95 R, a piece counting only while every piece nearer the hub shows (≥ 0.05). Best direction outside hands ±4°; the centre of a broad peak (may continue under a painted-out hand); tip = end with more outer contrast, else the end under a hand (≤ 12°), else nearer the model, else the end weaker near the hub. `isTipCertain` false when the outer parts differ < 1.5× or neither shows. Confidence = strength/0.4, halved when not certain.
+- `NeedleLine`: `Grey` copy + `contrast(in: Grey, ..., against:)`; the CGImage overload is unchanged in behaviour.
+- `GaugeReadingPipeline`: with setpoint hands, when the model has no needle, confidence < 0.1, or an angle within 4° of a hand, the estimate replaces it; `.needle(isEstimated: true)`; outcome `partial(.needleEstimated)` → `MethodOutcome.value(..., confidence: .low, caveat: .needleEstimated)`. New `PartialGaugeAnalysis.Reason.needleEstimated`; ComparisonView got its explanation/guess/advice strings (US-010 does the real display).
+- Tests (`Tests/GaugeCoreTests/NeedleEstimateTests.swift`): plain needle found with certain tip; hidden tip found from the tail; empty dial → nil; coveringTip images of `GaugeTestSet.setpointHands` ≥ 80% within 3% (13/14); pipeline estimates for model nil / 0.05 / on the hand (value within 3%, low, caveat, one estimated needle event); keeps a clear model needle; no estimate without hands; Release timing (opt-in `TEST_RUNNER_GAUGE_ESTIMATE_TIMING=1`).
+- Files: Packages/GaugeKit/Sources/GaugeCore/{NeedleEstimate (new), NeedleLine, GaugeReadingPipeline}.swift, Packages/GaugeKit/Tests/GaugeCoreTests/NeedleEstimateTests.swift, AnalogGaugeReader_Gaugelens/ComparisonView.swift
+- Verified: GaugeKit suite `** TEST SUCCEEDED **` (22 + 104 tests); timing 0.021 s on 3072x4096 (Release) `** TEST SUCCEEDED **`; app iOS Simulator build `** BUILD SUCCEEDED **`; the three SetpointReportTests in Release `** TEST SUCCEEDED **`, no e5rt timeouts.
+- **AFTER US-007, GaugeTestSet.setpointHands (70), within 3% of full scale (after US-006 in brackets):** gaugelens 63 (59), mv2npp 58 (58), checked 62 (60); coveringTip 13/14 for all three; wrong-on-setpoint 0 / 1 / 0 (unchanged). The coveringTip miss (27) is a needle without a tail whose whole visible length lies under the hand: nothing to estimate from, estimate returns nil.
+- No UI change needing a screenshot beyond strings; display of the estimate is US-010.
+- **Learnings for future iterations:**
+  - `NeedleLine.contrast` against ±12° neighbours fails for estimates: broad heavy tails give two edge peaks, and printed numbers/ticks give outer contrast as high as a tip. Comparing with the dial's median and requiring continuity from the hub fixed both (3/14 → 13/14).
+  - A needle is wider than 4° near the hub (0.025–0.07 R wide at 0.1 R), so directions just outside a hand's exclusion still see the hidden needle; centring the peak across the exclusion gives its true direction.
+  - mv2npp 44 (heavy tail, model follows the tail 180° off, not within 4° of a hand) is not caught by the US-007 triggers; it is a US-008 two-candidate case.
 ---

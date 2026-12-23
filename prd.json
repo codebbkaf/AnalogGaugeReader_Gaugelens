@@ -118,8 +118,8 @@
         "Tests pass"
       ],
       "priority": 7,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "NeedleEstimate (GaugeCore/NeedleEstimate.swift): angle(in:center:radius:excluding:modelAngle:) on the hands-painted image; one grey copy <=512 px (NeedleLine.Grey); per 1 deg NeedleLine.contrast against the dial's median brightness (new .dial comparison) in 3 pieces of 0.1-0.4 R and 4 of 0.4-0.95 R, a piece counts only while every piece nearer the hub shows (>=0.05), so printed numbers/ticks/unit text do not look like a line. Best direction outside hand +-4 deg; broad peaks centred (may run on under a painted hand); tip = side with more outer contrast, else the side under a hand (within 12 deg), else nearer the model, else the side weaker near the hub; isTipCertain false when outer parts differ < 1.5x or neither shows. GaugeReadingPipeline: only when setpoint hands were found and the model has no needle, confidence < 0.1, or an angle within 4 deg of a hand -> estimate replaces it, .needle(isEstimated: true), outcome partial(.needleEstimated) -> MethodOutcome.value(confidence .low, caveat .needleEstimated). New PartialGaugeAnalysis.Reason.needleEstimated (ComparisonView got strings). Verified: coveringTip estimate alone 13/14 within 3% (27 is a tail-less needle fully hidden -> nil); 3072x4096 in 0.021 s (Release); pipeline coveringTip 13/14 for all three methods; whole set within 3% gaugelens 59->63, mv2npp 58->58, checked 60->62, still 0/1/0 wrong-on-setpoint. With a tooFewMarks dial the caveat stays tooFewMarks."
     },
     {
       "id": "US-008",

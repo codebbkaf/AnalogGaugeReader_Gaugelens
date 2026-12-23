@@ -33,6 +33,9 @@ public struct PartialGaugeAnalysis: Codable, Sendable, Hashable {
         case needleNotFound
         /// The needle is beyond the last usable mark, but the printed scale continues there.
         case needleBeyondMarks
+        /// The needle's tip was not seen, for instance under a setpoint hand, and its direction
+        /// was estimated from what shows of the needle (`NeedleEstimate`).
+        case needleEstimated
     }
 
     public var reason: Reason
@@ -106,10 +109,26 @@ public struct GaugeReadingPipeline: Sendable {
             onEvent?(.setpointHands(
                 setpoints.hands.map { TracedHand(color: $0.color, angle: $0.angle) }))
         }
-        let needle = try await findNeedle(in: setpoints.image, calibration)
+        var needle = try await findNeedle(in: setpoints.image, calibration)
+        // Where the model saw no needle, or may have taken a hand for it, the needle is estimated
+        // from what is left of it once the hands are painted out.
+        var isEstimated = false
+        if Self.needsEstimate(needle, hands: setpoints.hands),
+           let estimate = NeedleEstimate.angle(
+               in: setpoints.image,
+               center: CGPoint(
+                   x: calibration.center.x * Double(image.width),
+                   y: calibration.center.y * Double(image.height)),
+               radius: calibration.radius * Double(image.width),
+               excluding: setpoints.hands.map(\.angle), modelAngle: needle?.angle)
+        {
+            needle = NeedleDetection(angle: estimate.angle, confidence: estimate.confidence)
+            isEstimated = true
+        }
         if let needle, let onEvent {
             onEvent(Self.event(
-                for: needle, calibration, Double(image.width) / Double(image.height)))
+                for: needle, calibration, Double(image.width) / Double(image.height),
+                isEstimated: isEstimated))
         }
         func partial(_ reason: PartialGaugeAnalysis.Reason) -> GaugeReadingOutcome {
             .needsCalibration(PartialGaugeAnalysis(
@@ -124,6 +143,8 @@ public struct GaugeReadingPipeline: Sendable {
         calibration.marks = fit.marks
         calibration.gapAngle = fit.gapAngle
 
+        // An estimated needle gives only a guess, with low confidence.
+        if isEstimated { return partial(.needleEstimated) }
         guard let needle, needle.confidence >= ReadingThresholds.minimumNeedle else {
             return partial(.needleNotFound)
         }
@@ -149,10 +170,22 @@ public struct GaugeReadingPipeline: Sendable {
         return needle
     }
 
+    /// Whether the model's needle should be replaced by an estimate: it found none, or barely,
+    /// or it points along a setpoint hand, which it may have taken for the needle. Only on dials
+    /// with setpoint hands, which can hide the needle's tip.
+    static func needsEstimate(_ needle: NeedleDetection?, hands: [SetpointHands.Hand]) -> Bool {
+        guard !hands.isEmpty else { return false }
+        guard let needle, needle.confidence >= ReadingThresholds.minimumNeedle else { return true }
+        return hands.contains {
+            NeedleEstimate.distance(needle.angle, $0.angle) <= NeedleEstimate.exclusion
+        }
+    }
+
     /// Where a finder gives no points, the pivot is the dial's centre and the tip is at 80% of
     /// its radius.
     private static func event(
-        for needle: NeedleDetection, _ calibration: GaugeCalibration, _ aspect: Double
+        for needle: NeedleDetection, _ calibration: GaugeCalibration, _ aspect: Double,
+        isEstimated: Bool
     ) -> RecognitionEvent {
         let pivot = needle.pivot ?? calibration.center
         let radians = needle.angle * .pi / 180
@@ -161,7 +194,7 @@ public struct GaugeReadingPipeline: Sendable {
             x: pivot.x + reach * sin(radians), y: pivot.y - reach * cos(radians) * aspect)
         return .needle(
             pivot: pivot, tip: tip, angle: needle.angle, confidence: needle.confidence,
-            isEstimated: false)
+            isEstimated: isEstimated)
     }
 }
 

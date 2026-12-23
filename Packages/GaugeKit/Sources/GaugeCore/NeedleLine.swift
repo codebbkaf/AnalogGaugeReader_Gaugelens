@@ -4,6 +4,35 @@ import Foundation
 /// How clearly a line runs from the centre of the dial in a given direction, which tells a
 /// needle from a direction where there is none.
 enum NeedleLine {
+    /// A grey copy of an image whose longer side is at most 512 pixels, which is enough to see a
+    /// needle and fast to sample.
+    struct Grey {
+        let pixels: [UInt8]
+        let width: Int
+        let height: Int
+        /// Size of the copy relative to the image.
+        let reduction: Double
+
+        init?(_ image: CGImage) {
+            reduction = min(1, 512 / Double(max(image.width, image.height)))
+            width = max(1, Int(Double(image.width) * reduction))
+            height = max(1, Int(Double(image.height) * reduction))
+            var pixels = [UInt8](repeating: 0, count: width * height)
+            let (width, height) = (width, height)
+            let isDrawn = pixels.withUnsafeMutableBytes { buffer in
+                guard let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+                else { return false }
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            guard isDrawn else { return nil }
+            self.pixels = pixels
+        }
+    }
+
     /// - Parameters:
     ///   - center: Pixels.
     ///   - radius: Dial radius in pixels.
@@ -16,20 +45,27 @@ enum NeedleLine {
         in image: CGImage, center: CGPoint, radius: Double, angles: [Double],
         reach: ClosedRange<Double> = 0.25...0.75
     ) -> [Double] {
-        let reduction = min(1, 512 / Double(max(image.width, image.height)))
-        let width = max(1, Int(Double(image.width) * reduction))
-        let height = max(1, Int(Double(image.height) * reduction))
-        var pixels = [UInt8](repeating: 0, count: width * height)
-        let isDrawn = pixels.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(
-                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
-            else { return false }
-            context.interpolationQuality = .high
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        guard isDrawn else { return angles.map { _ in 0 } }
+        guard let grey = Grey(image) else { return angles.map { _ in 0 } }
+        return contrast(in: grey, center: center, radius: radius, angles: angles, reach: reach)
+    }
+
+    /// What a direction is compared with.
+    enum Comparison {
+        /// The directions 12° to either side: a thin line stands out, a broad one hardly.
+        case beside
+        /// The usual brightness of the dial at that distance, the median over all `angles`, which
+        /// should then go all the way round: a broad tail stands out over its whole width.
+        case dial
+    }
+
+    /// The same, on a grey copy made once for many calls. `center` and `radius` are in pixels of
+    /// the original image.
+    static func contrast(
+        in grey: Grey, center: CGPoint, radius: Double, angles: [Double],
+        reach: ClosedRange<Double> = 0.25...0.75, against comparison: Comparison = .beside
+    ) -> [Double] {
+        let (pixels, width, height) = (grey.pixels, grey.width, grey.height)
+        let reduction = grey.reduction
         let (x0, y0, r) = (center.x * reduction, center.y * reduction, radius * reduction)
 
         /// Mean brightness along the middle part of a needle that points this way.
@@ -46,6 +82,13 @@ enum NeedleLine {
                 count += 1
             }
             return count > 10 ? total / Double(count) : nil
+        }
+        if comparison == .dial {
+            let lines = angles.map(ray)
+            let known = lines.compactMap { $0 }.sorted()
+            guard !known.isEmpty else { return angles.map { _ in 0 } }
+            let dial = known[known.count / 2]
+            return lines.map { line in line.map { abs($0 - dial) / 255 } ?? 0 }
         }
         return angles.map { angle in
             guard let line = ray(angle) else { return 0 }
