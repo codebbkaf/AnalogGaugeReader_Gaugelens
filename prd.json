@@ -1,0 +1,187 @@
+{
+  "project": "AnalogGaugeReader_Gaugelens",
+  "branchName": "ralph/recognition-trace",
+  "description": "辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推估。每次開始前先閱讀 tasks/prd-recognition-trace.md 的第 3、7 節（名詞、驗證指令、技術考量）。所有 Xcode 指令先執行 export DEVELOPER_DIR=/Applications/Xcode_27_1.app/Contents/Developer。Typecheck 指 AnalogGaugeReader_Gaugelens scheme 的 iOS Simulator 建置成功；Tests pass 指 Packages/GaugeKit 的 GaugeKit scheme 在 macOS 測試成功。UI 以模擬器截圖驗證（取代 dev-browser）。",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "產生帶有紅綠設定指針的合成錶頭",
+      "description": "身為開發者，我要能產生帶有紅綠設定指針與箭頭、答案已知的錶頭影像，才能測試遮蔽情況。",
+      "acceptanceCriteria": [
+        "`GaugeParameters`（`GaugeFixtures`）新增 `setpointHands: [SetpointHand]`：顏色（紅／綠）、指向的數值、長度 0.3–1.0 錶盤半徑、寬度 0.01–0.06 錶盤半徑、尖端形狀（細尖／三角箭頭）",
+        "`GaugeParameters` 新增 `limitArrows: [LimitArrow]`：不碰到圓心的紅綠箭頭貼紙，大小 0.1–0.5 錶盤半徑",
+        "設定指針從圓心出發、畫在黑色指針之上，樣子與 `reference/analog_with_arrow_note.png`（原專案 /Users/red/Documents/SourceCode/ios_project/demo/AnalogGaugeReader/reference/）相似",
+        "`GaugeParameters` 新增 `needleStyle`：既有樣式與「粗尾」樣式（尾端為約 0.4 半徑的粗三角形，尖端細長，如 `analog_with_arrow_note.png`；該圖細長、指向 0 附近的左下端是尖端）",
+        "新增 `GaugeTestSet.setpointHands`：固定亂數種子、至少 60 張，涵蓋設定指針遠離指針、緊貼指針（±3% 全刻度）、蓋住指針尖端、各種粗細長短、同時有箭頭貼紙，其中至少 15 張使用「粗尾」指針",
+        "沒有設定指針與箭頭的既有圖片像素不變（測試比對一張既有圖的像素雜湊）",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "GaugeTestSet.setpointHands = 70 images (setpointHandScenes gives each kind: farFromNeedle, besideNeedle, coveringTip, withStickers, mixed; 14 each), 18 heavyTail. Pixel hashes of the default gauge and 6 standard images pinned in SetpointHandTests."
+    },
+    {
+      "id": "US-002",
+      "title": "匯出設定指針測試圖並量測基準",
+      "description": "身為開發者，我要把測試圖存成 PNG 並一次量測三種做法，才能看到改善前後的差異。",
+      "acceptanceCriteria": [
+        "`TEST_RUNNER_GAUGE_SETPOINT_OUTPUT=<資料夾>` 時，測試把 `GaugeTestSet.setpointHands` 每張圖存成 PNG，並寫 `answers.csv`（檔名、正確讀值、單位、指針角度）",
+        "產生的 PNG 與 `answers.csv` 提交到 `TestImages/setpoint-hands/`",
+        "`TEST_RUNNER_GAUGE_SETPOINT_REPORT=1` 時，量測 gaugelens、mv2npp、互相檢查（`CheckedNeedle`，皆經 `IgnoringLimitMarks`）在這組圖上的結果：印出每張圖讀值或失敗原因，以及每種做法誤差 3% 以內張數與「讀值等於設定指針值 ±3%」張數",
+        "兩個環境變數都未設定時這些測試略過",
+        "把基準數字（改善前）寫進 `progress.txt`",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "辨識過程事件（trace）",
+      "description": "身為開發者，我要讓辨識的每個階段回報找到的位置，畫面才能畫出來。",
+      "acceptanceCriteria": [
+        "`GaugeCore` 新增 `RecognitionEvent`（Sendable），座標一律為正規化影像座標：`numbers([TracedNumber])`（值、方框、是否被刻度採用）、`dialArea(NormalizedRect, crop: NormalizedRect?)`、`center(NormalizedPoint, source)`（刻度數字或模型）、`scaleEnds(start:end:)`、`setpointHands([TracedHand])`（顏色、角度）、`needle(pivot:tip:angle:confidence:isEstimated:)`、`value(MethodOutcome)`",
+        "`GaugeReadingPipeline.read(_:onEvent:)` 與 `PrintedScaleReader` 以 `@Sendable (RecognitionEvent) -> Void` 依發生順序回報；不傳時行為不變",
+        "`NeedleDetection` 新增可選 `pivot`、`tip`（正規化座標），`NeedleModel` 與 `CheckedNeedle` 都要填",
+        "測試：一張合成錶頭跑完整流程，事件順序正確，圓心與指針尖端座標與正確答案相差不超過 0.05 錶盤半徑",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "比較模型保存每種做法的過程",
+      "description": "身為使用者，我要在辨識進行中就看到每種做法目前找到什麼。",
+      "acceptanceCriteria": [
+        "`GaugeReadingMethod.read` 增加事件回報參數，`NeedleModelMethod` 轉送 pipeline 的事件",
+        "`MethodComparisonModel` 新增 `traces: [String: [RecognitionEvent]]`，在主執行緒依序累加；重新辨識時清空",
+        "取消辨識後不再加入新事件",
+        "測試：假 method 送出三個事件，`traces` 依序含這三個；取消後送出的事件不會出現",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 4,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "在照片上即時畫出辨識過程",
+      "description": "身為使用者，我要在每種做法的結果卡片上看到標示過的照片，才能判斷是哪一段失敗。",
+      "acceptanceCriteria": [
+        "每張結果卡片上方顯示該做法的照片（與卡片同寬）並疊上標示；事件一到就畫，不等做完",
+        "樣式：被採用的數字藍色框加數值、未採用灰色虛線框；錶盤範圍白色細框、裁切範圍白色虛線框；圓心黃色實心圓點；刻度起訖紫色圓點標「起」「終」；設定指針沿方向畫紅或綠虛線；指針為軸心到尖端的橘色實線加尖端橘點，推估時改橘色虛線並標「推估」",
+        "卡片下方有圖例說明每種顏色",
+        "點照片可全螢幕檢視並縮放",
+        "照片長寬比不同時標示仍對齊照片（aspect-fit 換算）",
+        "Typecheck passes",
+        "模擬器驗證（取代 dev-browser）：用 `TestImages/setpoint-hands/` 的一張圖跑三種做法，截圖可見圓心、數字框、指針線與設定指針虛線"
+      ],
+      "priority": 5,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "辨認並排除紅綠設定指針",
+      "description": "身為使用者，我要讓程式不把紅綠設定指針當成指針。",
+      "acceptanceCriteria": [
+        "`GaugeCore` 新增 `SetpointHands.find(in:center:radius:)`：找出從圓心向外的飽和紅色或綠色細長線條，回傳顏色、角度、長度",
+        "只有同時找到紅綠各一根，或只有一根有色線但其他方向另有明顯深色指針（`NeedleLine` 對比高於設定門檻）時，才判定為設定指針",
+        "判定後，找指針前把其有色像素塗成周圍錶面顏色（沿用 `LimitMarks` 塗法），並把角度傳給推估（US-007）；回報 `setpointHands` 事件",
+        "測試：紅綠設定指針各一根的合成圖，兩根都找到、角度誤差 3° 以內、塗掉後該處不再是紅或綠；只有一根紅色讀值指針的合成圖不被當成設定指針",
+        "`GaugeTestSet.setpointHands` 上，三種做法「讀值等於設定指針值 ±3%」的張數比 US-002 基準少一半以上",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 6,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "title": "指針尖端被遮住時推估讀值",
+      "description": "身為使用者，指針尖端被設定指針蓋住時，我仍要得到一個推估讀值。",
+      "acceptanceCriteria": [
+        "`GaugeCore` 新增 `NeedleEstimate.angle(in:center:radius:excluding:)`：先把影像縮到長邊 512 像素；每 1° 以 `NeedleLine.contrast` 計算圓心出發的深色線對比，分靠近軸心（0.1–0.4 半徑）與外圈（0.4–0.95 半徑）兩段；排除設定指針角度 ±4°；指針線通過圓心、尾端在 +180°，尖端被遮時由尾端加 180° 得尖端；外圈對比高、伸得較遠的一側是尖端，兩側外圈都看不到時採用與模型方向較接近的一側；回傳角度、信心 0–1，以及 `isTipCertain`（兩側外圈對比相差不到 1.5 倍或兩側外圈都看不到時為 false）",
+        "模型找不到指針、模型信心低於 0.1，或模型角度落在設定指針 ±4° 內時改用推估",
+        "推估讀值為 `MethodOutcome.value`，`confidence: .low`，`caveat` 為新增的 `.needleEstimated`；回報 `needle(..., isEstimated: true)` 事件",
+        "3072 像素照片上 `NeedleEstimate` 在 0.3 秒內完成（Release 量測）",
+        "測試：`GaugeTestSet.setpointHands` 中「蓋住指針尖端」的圖，推估讀值誤差 3% 以內至少 80%",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 7,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-008",
+      "title": "頭尾不明時給出兩個候選讀值",
+      "description": "身為使用者，程式分不清指針頭尾時，我要看到兩個可能的讀值，自己選對的那個。",
+      "acceptanceCriteria": [
+        "`MethodOutcome.value` 新增 `alternative: Alternative?`：另一候選的讀值、指針角度（原角度 +180°）、是否在刻度範圍內",
+        "以下情況給出候選：`NeedleEstimate` 回傳 `isTipCertain == false`；或 `CheckedNeedle` 兩個模型方向相差 180° ± 25° 且兩側外圈對比相差不到 1.5 倍",
+        "另一方向落在刻度缺口（超出刻度範圍 5% 全刻度以上）時不給候選",
+        "有候選時信心一律為低，`caveat` 為 `.needleEstimated` 或新的 `.tipUncertain`；回報兩個 `needle` 事件，分別標記候選 A、B",
+        "測試：粗尾指針合成圖中有給候選的，兩值之一誤差 3% 以內至少 90%；頭尾清楚（既有樣式、尖端未遮）的合成圖不給候選至少 90%",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 8,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "title": "畫面讓使用者選擇候選讀值",
+      "description": "身為使用者，我要能在兩個候選讀值中點選正確的一個。",
+      "acceptanceCriteria": [
+        "有候選時卡片顯示按鈕「A：<讀值>」「B：<讀值>」與說明「指針頭尾不易分辨，請選擇指針尖端所指的讀值」；預設選 A（程式認為較可能者）",
+        "照片上兩個候選方向各畫橘色虛線，尖端標「A」「B」；被選的那條改為實線",
+        "點選後大字讀值改為所選值並註明「使用者選擇」；重新辨識時恢復預設",
+        "Typecheck passes",
+        "模擬器驗證（取代 dev-browser）：用一張粗尾指針測試圖，截圖可見 A／B 按鈕與兩條虛線；點 B 後大字讀值改變、B 線變實線"
+      ],
+      "priority": 9,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "title": "畫面顯示推估讀值",
+      "description": "身為使用者，我要清楚知道讀值是推估出來的。",
+      "acceptanceCriteria": [
+        "`caveat == .needleEstimated` 時讀值後加「（推估）」，並顯示「指針尖端被遮住，依圓心與指針看得見的部分推估」",
+        "橘色提示：「若可以，請從其他角度拍，讓指針尖端露出來」",
+        "照片上推估的指針以橘色虛線顯示",
+        "Typecheck passes",
+        "模擬器驗證（取代 dev-browser）：用一張指針尖端被蓋住的測試圖，截圖可見「（推估）」與虛線指針"
+      ],
+      "priority": 10,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-011",
+      "title": "量測結果與文件",
+      "description": "身為開發者，我要知道改善了多少，並讓後續的人知道怎麼使用。",
+      "acceptanceCriteria": [
+        "以 US-002 的量測重跑 `GaugeTestSet.setpointHands`，README 列出三種做法改善前後誤差 3% 以內張數，以及給出候選的張數與「其中一個正確」的張數",
+        "重跑既有 30 張合成遮擋測試（`GaugeTestSet.make(count: 30, seed: 77)` 的五種遮擋）與原專案 `reference/` 11 張照片（若存在），結果不比改善前差；有變差的列出並說明",
+        "README 說明辨識過程標示的顏色意義、設定指針處理、推估方法與限制、如何產生與匯入 `TestImages/setpoint-hands/`",
+        "Typecheck passes",
+        "Tests pass"
+      ],
+      "priority": 11,
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}

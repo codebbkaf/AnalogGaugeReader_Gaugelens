@@ -48,6 +48,9 @@ struct GaugeRenderer {
         fillCircle(1, gray(parameters.isDark ? 0.12 : 0.94), in: context)
         drawScale(in: context)
         drawNeedle(in: context)
+        // Nothing below runs for a gauge without hands or stickers, so its pixels stay the same.
+        drawSetpointHands(in: context)
+        drawLimitArrows(in: context)
     }
 
     private func drawScale(in context: CGContext) {
@@ -80,6 +83,10 @@ struct GaugeRenderer {
         guard let angle = parameters.needleAngle else { return }
         let halfWidth = parameters.needleWidth / 2
         context.setFillColor(color(parameters.needleColor))
+        if parameters.needleStyle == .heavyTail {
+            drawHeavyTailNeedle(angle: angle, halfWidth: halfWidth, in: context)
+            return
+        }
         fillPolygon([(-halfWidth, 0), (-halfWidth * 0.3, 0.8), (halfWidth * 0.3, 0.8), (halfWidth, 0)],
                     angle: angle, in: context)
         if parameters.needleTail > 0 {
@@ -89,6 +96,64 @@ struct GaugeRenderer {
         }
         fillCircle(0.07, color(parameters.needleColor), in: context)
         fillCircle(0.03, gray(0.5), in: context)
+    }
+
+    /// A thin tip and a broad pointed tail, as in `reference/analog_with_arrow_note.png`.
+    private func drawHeavyTailNeedle(angle: Double, halfWidth: Double, in context: CGContext) {
+        let reach = parameters.needleReach
+        fillPolygon([(-halfWidth * 0.6, 0), (-halfWidth * 0.12, reach), (halfWidth * 0.12, reach),
+                     (halfWidth * 0.6, 0)],
+                    angle: angle, in: context)
+        let tailWidth = max(0.08, parameters.needleWidth * 2.2)
+        fillPolygon([(-halfWidth, 0), (-tailWidth, -0.3), (0, -0.4), (tailWidth, -0.3), (halfWidth, 0)],
+                    angle: angle, in: context)
+        fillCircle(0.07, color(parameters.needleColor), in: context)
+        fillCircle(0.03, gray(0.5), in: context)
+    }
+
+    private func drawSetpointHands(in context: CGContext) {
+        guard !parameters.setpointHands.isEmpty else { return }
+        for hand in parameters.setpointHands {
+            let angle = parameters.angle(ofValue: hand.value)
+            let half = hand.width / 2
+            // The hands share their own hub, so they start a little behind the centre.
+            let back = -0.05
+            context.setFillColor(color(hand.color.gaugeColor))
+            switch hand.tip {
+            case .pointed:
+                fillPolygon([(-half, back), (0, hand.length), (half, back)], angle: angle, in: context)
+            case .arrow:
+                let base = hand.length - hand.headLength
+                let headHalf = hand.headWidth / 2
+                fillPolygon([(-half, back), (-half, base), (-headHalf, base), (0, hand.length),
+                             (headHalf, base), (half, base), (half, back)],
+                            angle: angle, in: context)
+            }
+        }
+        fillCircle(0.035, color(parameters.setpointHands[0].color.gaugeColor), in: context)
+        fillCircle(0.015, gray(0.5), in: context)
+    }
+
+    private func drawLimitArrows(in context: CGContext) {
+        for arrow in parameters.limitArrows {
+            let middle = point(angle: arrow.angle, distance: arrow.distance)
+            let (size, half) = (arrow.size, arrow.size / 2)
+            // `(across, along)` the heading, in dial radii, from the middle of the arrow.
+            let corners: [(across: Double, along: Double)] = [
+                (-size * 0.06, -half), (-size * 0.06, half - size * 0.35),
+                (-size * 0.2, half - size * 0.35), (0, half), (size * 0.2, half - size * 0.35),
+                (size * 0.06, half - size * 0.35), (size * 0.06, -half),
+            ]
+            let radians = arrow.heading * .pi / 180
+            context.setFillColor(color(arrow.color.gaugeColor))
+            context.addLines(between: corners.map { corner in
+                CGPoint(
+                    x: middle.x + radius * (corner.along * sin(radians) + corner.across * cos(radians)),
+                    y: middle.y + radius * (corner.along * cos(radians) - corner.across * sin(radians)))
+            })
+            context.closePath()
+            context.fillPath()
+        }
     }
 
     /// Fills a polygon given as `(across, along)` the needle, in dial radii.

@@ -1,3 +1,4 @@
+import Foundation
 import GaugeCore
 
 public enum GaugeTestSet {
@@ -68,6 +69,92 @@ public enum GaugeTestSet {
         }
     }
 
+    /// Gauges with red and green setpoint hands, and sometimes limit stickers. Fixed like
+    /// `standard`: do not change it to improve a result.
+    public static let setpointHands = setpointHandScenes.map(\.parameters)
+
+    /// `setpointHands` with the situation each image was made for.
+    public static let setpointHandScenes = makeSetpointHands(count: 70, seed: 20_261_223)
+
+    static func makeSetpointHands(count: Int, seed: UInt64) -> [SetpointScene] {
+        var generator = SeededGenerator(seed: seed &+ 1)
+        func random(_ range: ClosedRange<Double>) -> Double {
+            .random(in: range, using: &generator)
+        }
+        func coin() -> Bool { .random(using: &generator) }
+
+        return make(count: count, seed: seed).enumerated().map { index, base in
+            var gauge = base
+            gauge.needleColor = gauge.isDark ? .white : .black
+            gauge.needleFraction = random(0.08...0.92)
+            // Every fourth gauge has a heavy tail; that gives 18 of 70.
+            if index % 4 == 0 {
+                gauge.needleStyle = .heavyTail
+                gauge.needleWidth = random(0.03...0.05)
+            }
+            let span = gauge.scale.maximum - gauge.scale.minimum
+            let needle = gauge.needleFraction!
+            func value(_ fraction: Double) -> Double { gauge.scale.minimum + span * fraction }
+            /// A fraction at least 15% of the scale away from the needle.
+            func farFraction() -> Double {
+                while true {
+                    let fraction = random(0...1)
+                    if abs(fraction - needle) >= 0.15 { return fraction }
+                }
+            }
+            func hand(_ color: LimitColor, at fraction: Double) -> SetpointHand {
+                SetpointHand(
+                    color: color, value: value(fraction), length: random(0.3...1),
+                    width: random(0.01...0.06), tip: coin() ? .pointed : .arrow)
+            }
+            /// A hand over the outer part of the needle: a thin shaft that lets the needle near the
+            /// hub show, and a wide arrow head over the tip.
+            func cover(_ color: LimitColor) -> SetpointHand {
+                SetpointHand(
+                    color: color, value: value(needle + random(-0.004...0.004)),
+                    length: min(1, gauge.needleReach + random(0.04...0.1)),
+                    width: random(0.01...0.018), tip: .arrow)
+            }
+            func near(_ color: LimitColor) -> SetpointHand {
+                let offset = random(0.01...0.03) * (coin() ? 1 : -1)
+                let fraction = needle + offset < 0 || needle + offset > 1 ? needle - offset : needle + offset
+                return hand(color, at: fraction)
+            }
+            func arrows() -> [LimitArrow] {
+                (0..<Int.random(in: 1...3, using: &generator)).map { _ in
+                    let size = random(0.1...0.5)
+                    let middle = hypot(size / 2, size * 0.2)
+                    let lowest = middle + 0.15
+                    return LimitArrow(
+                        color: coin() ? .red : .green, angle: random(0...359.99),
+                        distance: random(lowest...max(lowest, 1 - middle)), size: size,
+                        heading: random(0...359.99))
+                }
+            }
+
+            let first: LimitColor = coin() ? .red : .green
+            let second: LimitColor = first == .red ? .green : .red
+            let kind = SetpointScene.Kind.allCases[index % SetpointScene.Kind.allCases.count]
+            switch kind {
+            case .farFromNeedle:
+                // Some gauges have only one hand fitted.
+                gauge.setpointHands = [hand(first, at: farFraction())]
+                if index % 3 != 0 { gauge.setpointHands.append(hand(second, at: farFraction())) }
+            case .besideNeedle:
+                gauge.setpointHands = [near(first), hand(second, at: farFraction())]
+            case .coveringTip:
+                gauge.setpointHands = [hand(second, at: farFraction()), cover(first)]
+            case .withStickers:
+                gauge.setpointHands = [hand(first, at: farFraction()), hand(second, at: farFraction())]
+                gauge.limitArrows = arrows()
+            case .mixed:
+                gauge.setpointHands = [coin() ? near(first) : cover(first), hand(second, at: farFraction())]
+                gauge.limitArrows = arrows()
+            }
+            return SetpointScene(kind: kind, parameters: gauge)
+        }
+    }
+
     private static let scales: [GaugeScale] = [
         scale(0, 10, 10, 5, "bar"), scale(-1, 5, 6, 5, "bar"), scale(0, 6, 6, 5, "bar"),
         scale(0, 1, 5, 4, "MPa"), scale(0, 1.6, 8, 4, "MPa"), scale(0, 250, 5, 5, "kPa"),
@@ -82,4 +169,23 @@ public enum GaugeTestSet {
             minimum: minimum, maximum: maximum, majorDivisions: major, minorDivisions: minor,
             unit: unit)
     }
+}
+
+/// A gauge of `GaugeTestSet.setpointHands` and the situation it was made for.
+public struct SetpointScene: Sendable, Hashable {
+    public enum Kind: String, Sendable, Hashable, CaseIterable {
+        /// Every hand at least 15% of the scale away from the needle.
+        case farFromNeedle
+        /// One hand 1–3% of the scale away from the needle.
+        case besideNeedle
+        /// One hand lies over the outer part of the needle.
+        case coveringTip
+        /// Hands away from the needle, plus 1–3 arrow stickers.
+        case withStickers
+        /// A hand beside or over the needle, plus 1–3 arrow stickers.
+        case mixed
+    }
+
+    public let kind: Kind
+    public let parameters: GaugeParameters
 }

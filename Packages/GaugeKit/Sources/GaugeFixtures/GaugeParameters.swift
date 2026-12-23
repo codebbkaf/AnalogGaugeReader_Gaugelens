@@ -1,3 +1,4 @@
+import Foundation
 import GaugeCore
 
 public struct GaugeColor: Codable, Sendable, Hashable {
@@ -16,6 +17,83 @@ public struct GaugeColor: Codable, Sendable, Hashable {
     public static let blue = GaugeColor(red: 0.1, green: 0.25, blue: 0.75)
     public static let orange = GaugeColor(red: 0.95, green: 0.5, blue: 0.08)
     public static let yellow = GaugeColor(red: 0.95, green: 0.85, blue: 0.15)
+    /// The saturated red and green of setpoint hands and limit stickers.
+    public static let setpointRed = GaugeColor(red: 0.86, green: 0.16, blue: 0.08)
+    public static let setpointGreen = GaugeColor(red: 0.16, green: 0.62, blue: 0.2)
+}
+
+/// The colour of a setpoint hand or limit sticker.
+public enum LimitColor: String, Codable, Sendable, Hashable, CaseIterable {
+    case red, green
+
+    public var gaugeColor: GaugeColor { self == .red ? .setpointRed : .setpointGreen }
+}
+
+/// A red or green hand that starts at the centre and marks an upper or lower limit, as on an
+/// electric contact pressure gauge. It is drawn over the needle.
+public struct SetpointHand: Codable, Sendable, Hashable {
+    public enum Tip: String, Codable, Sendable, Hashable {
+        /// Tapers evenly from the hub to a point.
+        case pointed
+        /// A thin shaft that ends in a wide triangular head.
+        case arrow
+    }
+
+    public var color: LimitColor
+    /// The scale value it points at.
+    public var value: Double
+    /// From the centre to the point, in dial radii (`0.3...1`).
+    public var length: Double
+    /// Width at the hub (pointed) or of the shaft (arrow), in dial radii (`0.01...0.06`).
+    public var width: Double
+    public var tip: Tip
+
+    public init(color: LimitColor, value: Double, length: Double, width: Double, tip: Tip) {
+        self.color = color
+        self.value = value
+        self.length = length
+        self.width = width
+        self.tip = tip
+    }
+
+    /// Length of an arrow head, in dial radii.
+    public var headLength: Double { min(0.18, length * 0.4) }
+    /// Width of an arrow head at its base, in dial radii.
+    public var headWidth: Double { max(0.09, width * 3) }
+}
+
+/// A red or green arrow sticker on the dial or glass. It never reaches the centre.
+public struct LimitArrow: Codable, Sendable, Hashable {
+    public var color: LimitColor
+    /// Direction from the dial centre to the middle of the arrow, in the `GaugeAngle` convention.
+    public var angle: Double
+    /// Distance from the dial centre to the middle of the arrow, in dial radii.
+    public var distance: Double
+    /// Length of the arrow, in dial radii (`0.1...0.5`).
+    public var size: Double
+    /// The direction the arrow points, in the `GaugeAngle` convention.
+    public var heading: Double
+
+    public init(color: LimitColor, angle: Double, distance: Double, size: Double, heading: Double) {
+        self.color = color
+        self.angle = angle
+        self.distance = distance
+        self.size = size
+        self.heading = heading
+    }
+
+    /// The closest the arrow comes to the dial centre, in dial radii; its half width is
+    /// `0.2 * size`.
+    public var innerReach: Double { max(0, distance - hypot(size / 2, size * 0.2)) }
+}
+
+/// The shape of the needle.
+public enum NeedleStyle: String, Codable, Sendable, Hashable {
+    /// A tapered tip to 0.8 radii, with an optional straight `needleTail`.
+    case standard
+    /// A long thin tip to 0.9 radii and a heavy triangular tail of 0.4 radii that ends in a
+    /// point, so that both ends look alike (see `reference/analog_with_arrow_note.png`).
+    case heavyTail
 }
 
 /// The numbers printed on a dial.
@@ -64,6 +142,12 @@ public struct GaugeParameters: Codable, Sendable, Hashable {
     public var needleWidth = 0.04
     /// Length of the tail opposite the tip, as a fraction of the dial radius; 0 for none.
     public var needleTail = 0.0
+    /// `needleTail` is ignored for `.heavyTail`.
+    public var needleStyle = NeedleStyle.standard
+    /// Drawn over the needle, in order.
+    public var setpointHands: [SetpointHand] = []
+    /// Drawn last, over everything else.
+    public var limitArrows: [LimitArrow] = []
 
     public var isDark = false
     /// Grey level of the wall behind the gauge, in `0...1`.
@@ -83,6 +167,15 @@ public struct GaugeParameters: Codable, Sendable, Hashable {
     /// Needle direction in `[0, 360)`.
     public var needleAngle: Double? {
         needleFraction.map { GaugeAngle.normalized(startAngle + sweep * $0) }
+    }
+
+    /// How far the needle tip reaches, in dial radii.
+    public var needleReach: Double { needleStyle == .heavyTail ? 0.9 : 0.8 }
+
+    /// Direction of a scale value in `[0, 360)`.
+    public func angle(ofValue value: Double) -> Double {
+        GaugeAngle.normalized(
+            startAngle + sweep * (value - scale.minimum) / (scale.maximum - scale.minimum))
     }
 
     /// The numbered marks, from minimum to maximum.

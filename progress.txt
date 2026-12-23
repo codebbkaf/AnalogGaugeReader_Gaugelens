@@ -1,0 +1,33 @@
+# Ralph Progress Log
+Started: 2026-12-23
+Feature: 辨識過程即時標示，與紅綠設定指針遮蔽時的讀值推估（tasks/prd-recognition-trace.md）
+
+## Codebase Patterns
+- Spec: root `CLAUDE.md` + `prd.json` + `tasks/prd-recognition-trace.md`.
+- Always first: `export DEVELOPER_DIR=/Applications/Xcode_27_1.app/Contents/Developer`. The shell is zsh: quote globs.
+- Typecheck: `xcodebuild build -project AnalogGaugeReader_Gaugelens.xcodeproj -scheme AnalogGaugeReader_Gaugelens -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/glr-app`
+- Package tests: `cd Packages/GaugeKit && xcodebuild test -scheme GaugeKit -destination 'platform=macOS' -derivedDataPath /tmp/glr-debug` (about 1 minute). Measurements with the Core ML models: add `-configuration Release ENABLE_TESTABILITY=YES -derivedDataPath /tmp/glr` and `-only-testing:'GaugeCoreTests/<name>()'`; a 150-image run takes about 5 minutes.
+- Pure logic in `Packages/GaugeKit/Sources/GaugeCore` (no SwiftUI/UIKit), Swift Testing. Synthetic images: `GaugeFixture(GaugeParameters).cgImage` and answers in target `GaugeFixtures`; sets in `GaugeTestSet`. Never change an existing set to improve a result.
+- Coordinates: `NormalizedPoint` (0–1, top left origin); `radius` is a fraction of the image WIDTH. Angles: `GaugeAngle`, 0° at 12 o'clock, clockwise.
+- Reading path: `NeedleModelMethod` -> `GaugeReadingPipeline(reader: PrintedScaleReader(needleFinder:), needleFinder:)`. The finder is wrapped in `IgnoringLimitMarks` (paints red/green patches that do not reach the centre). Text: `TextFinder` (Vision). Scale: `CircularScale.find` (needs 4 numbers), else `NeedleFinding.locateDial` + crop re-read + `CircularScale.around` (model pivot, 3 numbers or 2 + both scale ends).
+- Needle: `NeedleModel` (actor; `.gaugelens` heatmaps, `.pose` YOLO11 pose with keypoints 0 pivot, 1 tip, 2 scale start, 3 scale end, 4–6 arc). `CheckedNeedle` combines both; disagreements are settled by `NeedleLine.contrast` (tail vs tip: outer band 0.8–1.0).
+- Low confidence values: `NeedleModelMethod.guess(from:)` turns a `PartialGaugeAnalysis` into `.value(..., caveat:)`; `ComparisonView` shows caveat text and orange advice.
+- Models: `NeedleModels/*.mlmodelc` at the repo root (tests find them via `#filePath` + `../../../../NeedleModels`). `GaugePose` must stay `.cpuOnly`. gaugelens once hit a Neural Engine timeout (`e5rt`) in long runs: rerun that image.
+- Simulator screenshots: make a throwaway xcodegen project in /tmp (empty host app + UI test target), drive `XCUIApplication(bundleIdentifier: "com.hyerdesign.seven.dash.AnalogGaugeReader-Gaugelens")`, save `XCUIScreen.main.screenshot()` PNGs. `xcrun simctl create "tmp" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-0`, `simctl addmedia` a PNG with a plain ASCII path, install the Release-iphonesimulator app from /tmp/glr-app, delete the simulator afterwards.
+- Synthetic setpoint images: `GaugeTestSet.setpointHandScenes` (kind + parameters); `GaugeParameters.angle(ofValue:)` gives a setpoint hand's direction, `needleReach` the tip distance (0.8 standard, 0.9 heavyTail). New drawing in `GaugeRenderer` must run only when its parameter is set, or `SetpointHandTests.existingImagesAreUnchanged` (pixel hashes) fails.
+- Pixel tests on rendered images: compare two renderings (with/without a feature) instead of hard-coding colours; judge colour only on pixels whose change is > 150, antialiased edges are not saturated.
+- The user's reference photos are in the ORIGINAL project's untracked `reference/` folder (web images, do not copy them into this repo).
+---
+
+## 2026-12-23 - US-001
+- Added `SetpointHand` (colour, value, length, width, tip .pointed/.arrow), `LimitArrow` (colour, angle, distance, size, heading; `innerReach`), `NeedleStyle` (.standard/.heavyTail) and `LimitColor` to `GaugeParameters`; renderer draws heavy-tail needle, setpoint hands over the needle with their own hub, then stickers last.
+- `GaugeTestSet.setpointHands` / `setpointHandScenes`: 70 images, seed 20_261_223, base from `make(count: 70, seed:)` with needle forced black/white and in 0.08–0.92; every 4th image heavyTail (18). Covering hands are always arrow tips with a thin shaft (0.01–0.018) and a wide head over the tip, offset ≤0.4% FS.
+- Tests (`Tests/GaugeFixturesTests/SetpointHandTests.swift`): pixel hashes of existing images unchanged, each new setting changes the image, set variety and kind rules, each hand starts at the centre / points at its value / has its length / is red or green, stickers stay ≥0.12 radii from the centre, heavy-tail tip angle and tail breadth, covering hands hide >70% of the tip while >20% of the needle near the hub shows.
+- Files: Packages/GaugeKit/Sources/GaugeFixtures/{GaugeParameters,GaugeRenderer,GaugeTestSet}.swift, Packages/GaugeKit/Tests/GaugeFixturesTests/SetpointHandTests.swift
+- Verified: GaugeKit macOS tests `** TEST SUCCEEDED **` (102 tests), app iOS Simulator build succeeded; viewed rendered PNGs (far, covering, mixed with stickers) and they resemble `analog_with_arrow_note.png`.
+- **Learnings for future iterations:**
+  - A wide pointed setpoint hand along the needle hides the WHOLE needle (also near the hub), so "covering the tip" uses arrow heads; the needle stays visible near the hub for US-007's estimate.
+  - Hand pixels at a fixed angular tolerance fail for arrow heads near the hub; bound the perpendicular offset instead.
+  - Swift `Double.random(in:)` needs a ClosedRange<Double> in a helper taking ClosedRange; `0..<360` literals infer Int.
+  - Debug-config fixture tests over 70 images take ~14 s; the whole GaugeKit suite ~45 s.
+---
